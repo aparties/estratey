@@ -801,20 +801,39 @@ export default function DashboardPage() {
       <header className="border-b border-slate-800/80 bg-slate-900/60 backdrop-blur-md sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-500/20">
-              <BarChart3 className="w-5 h-5 text-slate-950 font-bold" />
+            {/* Minimalist Emblem Icon */}
+            <div className="w-10 h-10 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center shadow-lg shadow-black/40 overflow-hidden shrink-0">
+              <svg viewBox="0 0 64 64" className="w-8 h-8">
+                <defs>
+                  <linearGradient id="bullHGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#34d399"/>
+                    <stop offset="100%" stopColor="#059669"/>
+                  </linearGradient>
+                  <linearGradient id="bearHGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#fb7185"/>
+                    <stop offset="100%" stopColor="#e11d48"/>
+                  </linearGradient>
+                </defs>
+                <path d="M 18 28 L 32 14 L 46 28 L 40.5 28 L 32 19.5 L 23.5 28 Z" fill="url(#bullHGrad)"/>
+                <circle cx="32" cy="32" r="2.5" fill="#f8fafc" opacity="0.9"/>
+                <path d="M 18 36 L 32 50 L 46 36 L 40.5 36 L 32 44.5 L 23.5 36 Z" fill="url(#bearHGrad)"/>
+              </svg>
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-lg font-bold text-white tracking-tight">
-                  Especulación 8 Días de Vencimientos Mensuales
+                <h1 className="text-lg font-black text-white tracking-wider flex items-center gap-1 font-mono">
+                  <span>OPEX</span>
+                  <span className="text-emerald-400">·8</span>
                 </h1>
-                <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                  TQQQ & SQQQ
+                <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-md bg-slate-900 text-slate-300 border border-slate-800 font-mono">
+                  TQQQ &amp; SQQQ
+                </span>
+                <span className="hidden sm:inline-block text-[10px] px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                  Hyenuk Chu (STA)
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Estrategia cuantitativa basada en la metodología de Hyenuk Chu (STA)
+                Estrategia Cuantitativa · 8 Días de Vencimientos Mensuales
               </p>
             </div>
           </div>

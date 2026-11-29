@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 64" width="280" height="64">
+  <defs>
+    <linearGradient id="bgLGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </linearGradient>
+    <linearGradient id="bLGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="rLGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fb7185"/>
+      <stop offset="100%" stop-color="#e11d48"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Icon Emblem -->
+  <g transform="translate(4, 4)">
+    <rect width="56" height="56" rx="14" fill="url(#bgLGrad)" stroke="#1e293b" stroke-width="1.5"/>
+    <path d="M 16 26 L 28 14 L 40 26 L 35 26 L 28 19 L 21 26 Z" fill="url(#bLGrad)"/>
+    <circle cx="28" cy="28" r="2.5" fill="#f8fafc" opacity="0.9"/>
+    <path d="M 16 30 L 28 42 L 40 30 L 35 30 L 28 37 L 21 30 Z" fill="url(#rLGrad)"/>
+  </g>
+
+  <!-- Typography Brand -->
+  <text x="74" y="32" fill="#ffffff" font-family="system-ui, -apple-system, sans-serif" font-size="20" font-weight="900" letter-spacing="1.5">
+    OPEX<tspan fill="#10b981">·8</tspan>
+  </text>
+  <text x="75" y="48" fill="#64748b" font-family="system-ui, -apple-system, sans-serif" font-size="10" font-weight="600" letter-spacing="1">
+    QUANT CYCLE · TQQQ &amp; SQQQ
+  </text>
+</svg>
