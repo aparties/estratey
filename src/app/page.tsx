@@ -27,7 +27,12 @@ import {
   Activity,
   Compass,
   ArrowUpRight,
-  ArrowDownRight
+  ArrowDownRight,
+  Bell,
+  Target,
+  Crosshair,
+  Filter,
+  X
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -40,6 +45,8 @@ import {
   BarChart,
   Bar,
   Cell,
+  ComposedChart,
+  Line,
   Legend
 } from 'recharts';
 import initialTradesData from '../../scratch/backtest_result.json';
@@ -47,7 +54,7 @@ import { StrategyTrade, StrategyMetrics, UpcomingSignal } from '@/lib/types';
 
 export default function DashboardPage() {
   // Navigation tabs
-  const [activeTab, setActiveTab] = useState<'simulator' | 'yearly' | 'seasonality' | 'regimes' | 'trades'>('simulator');
+  const [activeTab, setActiveTab] = useState<'simulator' | 'signal' | 'gauss' | 'yearly' | 'seasonality' | 'regimes' | 'trades'>('simulator');
 
   // Simulator parameters
   const [initialCapital, setInitialCapital] = useState<number>(10000);
@@ -55,6 +62,12 @@ export default function DashboardPage() {
   const [stopLossPct, setStopLossPct] = useState<number>(10); // 10%
   const [takeProfitPct, setTakeProfitPct] = useState<number>(25); // 25%
   const [compounding, setCompounding] = useState<boolean>(true);
+
+  // Month filter selection: when selected, all top metrics and detail focus on this month
+  const [selectedTradeId, setSelectedTradeId] = useState<number | null>(null);
+
+  // Next entry trade override (for testing order parameters on SQQQ vs TQQQ)
+  const [nextTradeAsset, setNextTradeAsset] = useState<'SQQQ' | 'TQQQ'>('SQQQ');
   
   // Table filters
   const [filterYear, setFilterYear] = useState<string>('ALL');
@@ -134,6 +147,7 @@ export default function DashboardPage() {
       const invested = shares * raw.entryPrice;
       const pnl = invested * (finalReturnPct / 100);
 
+      const startBalanceOfTrade = currentBalance;
       currentBalance = compounding ? (currentBalance + pnl) : (currentBalance + pnl);
 
       computedTrades.push({
@@ -145,6 +159,8 @@ export default function DashboardPage() {
         invested: Number(invested.toFixed(2)),
         pnl: Number(pnl.toFixed(2)),
         balance: Number(currentBalance.toFixed(2)),
+        // Additional field for pre-trade balance
+        ...( { preBalance: Number(startBalanceOfTrade.toFixed(2)) } as any )
       });
     });
 
@@ -189,10 +205,16 @@ export default function DashboardPage() {
     };
   }, [rawTrades, initialCapital, mode, stopLossPct, takeProfitPct, compounding]);
 
+  // Selected trade for isolated monthly metrics
+  const selectedTrade = useMemo(() => {
+    if (selectedTradeId === null) return null;
+    return simulation.trades.find(t => t.id === selectedTradeId) || null;
+  }, [simulation.trades, selectedTradeId]);
+
   // Chart data for equity curve
   const chartData = useMemo(() => {
     const data = [
-      { date: 'Inicio', balance: initialCapital, month: 'Inicial', pnl: 0 }
+      { date: 'Inicio', balance: initialCapital, month: 'Inicial', pnl: 0, id: 0 }
     ];
     simulation.trades.forEach(t => {
       data.push({
@@ -200,12 +222,104 @@ export default function DashboardPage() {
         balance: t.balance,
         month: t.monthName,
         pnl: t.pnl,
+        id: t.id
       });
     });
     return data;
   }, [simulation.trades, initialCapital]);
 
-  // 1. Yearly Performance Breakdown Calculation
+  // 1. GAUSSIAN DISTRIBUTION (CAMPANA DE GAUSS) CALCULATION
+  const gaussianData = useMemo(() => {
+    const returns = simulation.trades.map(t => t.returnPct);
+    if (returns.length === 0) {
+      return { bins: [], mean: 0, std: 0, skewness: 0, var95: 0, totalTrades: 0 };
+    }
+
+    const n = returns.length;
+    const mean = returns.reduce((a, b) => a + b, 0) / n;
+    const variance = returns.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / (n - 1);
+    const std = Math.sqrt(variance);
+
+    // Skewness
+    const skewness = (returns.reduce((a, b) => a + Math.pow((b - mean) / std, 3), 0) * n) / ((n - 1) * (n - 2));
+
+    // Value at Risk (VaR 95% Paramétrico)
+    const var95 = mean - 1.645 * std;
+
+    // Define bins from -15% to +30% in step of 5%
+    const step = 5;
+    const minBin = -15;
+    const maxBin = 30;
+    const bins = [];
+
+    for (let x = minBin; x <= maxBin; x += step) {
+      const binMin = x - step / 2;
+      const binMax = x + step / 2;
+      const count = returns.filter(r => r >= binMin && r < binMax).length;
+
+      // Theoretical Normal PDF value scaled to trade count
+      const z = (x - mean) / std;
+      const pdf = (1 / (std * Math.sqrt(2 * Math.PI))) * Math.exp(-0.5 * z * z);
+      const theoreticalGauss = Number((pdf * step * n).toFixed(1));
+
+      bins.push({
+        range: `${x >= 0 ? '+' : ''}${x}%`,
+        xValue: x,
+        frecuenciaReal: count,
+        campanaGauss: theoreticalGauss,
+        pctTotal: Number(((count / n) * 100).toFixed(1))
+      });
+    }
+
+    return {
+      bins,
+      mean: Number(mean.toFixed(2)),
+      std: Number(std.toFixed(2)),
+      skewness: Number(skewness.toFixed(2)),
+      var95: Number(var95.toFixed(2)),
+      totalTrades: n
+    };
+  }, [simulation.trades]);
+
+  // 2. UPCOMING ORDER PARAMETERS CALCULATOR (PRÓXIMA ENTRADA)
+  const nextOrderParams = useMemo(() => {
+    // Current target OPEX: 18 de Diciembre de 2026
+    const targetOpex = '18 de Diciembre de 2026';
+    const entryWindow = '8 al 9 de Diciembre de 2026 (15:45 - 15:55 EST)';
+    const exitDate = '18 de Diciembre de 2026 (15:50 EST antes del cierre)';
+
+    // Approximate reference prices
+    const estPrice = nextTradeAsset === 'SQQQ' ? 8.50 : 48.85;
+    const shares = Math.max(1, Math.floor(initialCapital / estPrice));
+    const totalInvested = shares * estPrice;
+
+    // Stop Loss and Take Profit
+    const slPrice = Number((estPrice * (1 - stopLossPct / 100)).toFixed(2));
+    const tpPrice = Number((estPrice * (1 + takeProfitPct / 100)).toFixed(2));
+
+    const maxLossDollars = Number((shares * (estPrice - slPrice)).toFixed(2));
+    const targetProfitDollars = Number((shares * (tpPrice - estPrice)).toFixed(2));
+    const riskRewardRatio = (targetProfitDollars / maxLossDollars).toFixed(2);
+
+    return {
+      asset: nextTradeAsset,
+      targetOpex,
+      entryWindow,
+      exitDate,
+      estPrice,
+      shares,
+      totalInvested: Number(totalInvested.toFixed(2)),
+      slPrice,
+      tpPrice,
+      stopLossPct,
+      takeProfitPct,
+      maxLossDollars,
+      targetProfitDollars,
+      riskRewardRatio,
+    };
+  }, [nextTradeAsset, initialCapital, stopLossPct, takeProfitPct]);
+
+  // 3. Yearly Performance Breakdown Calculation
   const yearlyStats = useMemo(() => {
     const map = new Map<number, {
       year: number;
@@ -221,7 +335,6 @@ export default function DashboardPage() {
       regime: 'Bajista' | 'Alcista' | 'Lateral';
     }>();
 
-    // Known market contexts by year
     const contexts: Record<number, { context: string; regime: 'Bajista' | 'Alcista' | 'Lateral' }> = {
       2020: { context: 'Crash Pandemia & Recuperación V', regime: 'Alcista' },
       2021: { context: 'Bull Market Tecnológico Exuberante', regime: 'Alcista' },
@@ -274,7 +387,7 @@ export default function DashboardPage() {
     });
   }, [simulation.trades, initialCapital]);
 
-  // 2. Monthly Seasonality (Enero a Diciembre)
+  // 4. Monthly Seasonality (Enero a Diciembre)
   const monthlySeasonality = useMemo(() => {
     const monthNames = [
       'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -314,12 +427,11 @@ export default function DashboardPage() {
     return stats;
   }, [simulation.trades]);
 
-  // Ranked months (Best to Worst)
   const rankedMonths = useMemo(() => {
     return [...monthlySeasonality].sort((a, b) => b.totalPnl - a.totalPnl);
   }, [monthlySeasonality]);
 
-  // 3. Market Regime Performance Breakdown (Bajista vs Alcista vs Lateral)
+  // 5. Market Regime Analysis
   const regimeAnalysis = useMemo(() => {
     const regimes: Record<'Bajista' | 'Alcista' | 'Lateral', {
       name: string;
@@ -349,7 +461,7 @@ export default function DashboardPage() {
         tqqqTrades: 0,
         sqqqTrades: 0,
         bestTrade: null,
-        verdict: 'ALTAMENTE RENTABLE: En mercado bajista, los rebotes hacia el día 8 fallan con rapidez, permitiendo que SQQQ capture desplomes masivos hacia el vencimiento, y los rebotes de sobreventa extrema en TQQQ generan ganancias rápidas del +25%.'
+        verdict: 'ALTAMENTE RENTABLE: Los rebotes hacia el día 8 fallan con rapidez, permitiendo que SQQQ capture desplomes masivos hacia el vencimiento, y los rebotes de sobreventa extrema en TQQQ generan ganancias rápidas del +25%.'
       },
       Alcista: {
         name: 'Mercado Alcista',
@@ -413,13 +525,14 @@ export default function DashboardPage() {
   // Filtered trades for table
   const filteredTrades = useMemo(() => {
     return simulation.trades.filter(t => {
+      if (selectedTradeId !== null && t.id !== selectedTradeId) return false;
       if (filterYear !== 'ALL' && t.year.toString() !== filterYear) return false;
       if (filterAsset !== 'ALL' && t.asset !== filterAsset) return false;
       if (filterOutcome === 'WIN' && t.pnl <= 0) return false;
       if (filterOutcome === 'LOSS' && t.pnl >= 0) return false;
       return true;
     });
-  }, [simulation.trades, filterYear, filterAsset, filterOutcome]);
+  }, [simulation.trades, selectedTradeId, filterYear, filterAsset, filterOutcome]);
 
   const years = useMemo(() => {
     const ySet = new Set(rawTrades.map(t => t.year.toString()));
@@ -489,6 +602,31 @@ export default function DashboardPage() {
           </button>
 
           <button
+            onClick={() => setActiveTab('signal')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
+              activeTab === 'signal'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
+                : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+            }`}
+          >
+            <Target className="w-4 h-4 text-emerald-400" />
+            <span className="font-bold text-white">🎯 Próxima Entrada (Parámetros)</span>
+            <span className="px-1.5 py-0.2 rounded-md bg-emerald-500/20 text-[10px] font-mono text-emerald-300 animate-pulse">Dic 2026</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('gauss')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
+              activeTab === 'gauss'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
+                : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+            }`}
+          >
+            <Bell className="w-4 h-4" />
+            <span>Campana de Gauss (Distribución)</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('yearly')}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
               activeTab === 'yearly'
@@ -541,59 +679,166 @@ export default function DashboardPage() {
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
 
-        {/* Top Key Metrics Ribbon */}
+        {/* Selected Month Filter Banner & Indicator */}
+        {selectedTrade ? (
+          <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-950/60 to-slate-900 border border-emerald-500/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+                <Calendar className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                    Estadísticas Filtradas por Mes Seleccionado:
+                  </span>
+                  <span className="px-2 py-0.5 rounded text-xs font-black bg-emerald-500 text-slate-950">
+                    {selectedTrade.monthName} ({selectedTrade.year})
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 mt-0.5">
+                  Mostrando únicamente las métricas de este ciclo mensual en {selectedTrade.year} | Activo: <strong>{selectedTrade.asset}</strong> | Motivo de Salida: <em>{selectedTrade.exitReason}</em>
+                </p>
+              </div>
+            </div>
+
+            <button
+              onClick={() => setSelectedTradeId(null)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700 transition self-start sm:self-center"
+            >
+              <X className="w-3.5 h-3.5 text-rose-400" />
+              <span>Ver Todo el Histórico</span>
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-slate-900/40 border border-slate-800/80 text-xs">
+            <div className="flex items-center gap-2 text-slate-400">
+              <Filter className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Selecciona un mes específico para aislar y ver sus resultados en su respectivo año:</span>
+            </div>
+            <select
+              value={selectedTradeId || ''}
+              onChange={e => setSelectedTradeId(e.target.value ? Number(e.target.value) : null)}
+              className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 font-mono text-xs focus:outline-none focus:border-emerald-500"
+            >
+              <option value="">-- Todo el Histórico Global (82 meses) --</option>
+              {simulation.trades.map(t => (
+                <option key={t.id} value={t.id}>
+                  {t.monthName} ({t.asset}) — {t.returnPct >= 0 ? '+' : ''}{t.returnPct}% ({t.pnl >= 0 ? '+' : ''}${t.pnl.toLocaleString()})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {/* Dynamic Metrics Ribbon (Adapts when a single month is selected or global) */}
         <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
-          <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
-            <span className="text-[11px] text-slate-400 font-medium block">Capital Inicial</span>
-            <span className="text-lg sm:text-xl font-bold text-white mt-1 block">
-              ${simulation.metrics.initialCapital.toLocaleString()}
-            </span>
-            <span className="text-[10px] text-slate-500">Base simulación</span>
-          </div>
+          {selectedTrade ? (
+            <>
+              <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
+                <span className="text-[11px] text-slate-400 font-medium block">Activo Operado</span>
+                <span className={`text-lg sm:text-xl font-bold mt-1 block ${selectedTrade.asset === 'TQQQ' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {selectedTrade.asset} (3x)
+                </span>
+                <span className="text-[10px] text-slate-500">Ciclo {selectedTrade.monthName}</span>
+              </div>
 
-          <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
-            <span className="text-[11px] text-slate-400 font-medium block">Capital Final</span>
-            <span className={`text-lg sm:text-xl font-bold mt-1 block ${simulation.metrics.finalCapital >= simulation.metrics.initialCapital ? 'text-emerald-400' : 'text-rose-400'}`}>
-              ${simulation.metrics.finalCapital.toLocaleString()}
-            </span>
-            <span className="text-[10px] text-emerald-500 font-medium">
-              {simulation.metrics.totalReturnPct > 0 ? '+' : ''}{simulation.metrics.totalReturnPct}%
-            </span>
-          </div>
+              <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
+                <span className="text-[11px] text-slate-400 font-medium block">Precio Entrada</span>
+                <span className="text-lg sm:text-xl font-bold text-white mt-1 block">
+                  ${selectedTrade.entryPrice.toFixed(2)}
+                </span>
+                <span className="text-[10px] text-slate-500">{selectedTrade.entryDate}</span>
+              </div>
 
-          <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
-            <span className="text-[11px] text-slate-400 font-medium block">PnL Total</span>
-            <span className={`text-lg sm:text-xl font-bold mt-1 block ${simulation.metrics.totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-              {simulation.metrics.totalPnl > 0 ? '+' : ''}${simulation.metrics.totalPnl.toLocaleString()}
-            </span>
-            <span className="text-[10px] text-slate-500">Ganancia acumulada</span>
-          </div>
+              <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
+                <span className="text-[11px] text-slate-400 font-medium block">Precio Salida</span>
+                <span className="text-lg sm:text-xl font-bold text-white mt-1 block">
+                  ${selectedTrade.exitPrice.toFixed(2)}
+                </span>
+                <span className="text-[10px] text-slate-500">{selectedTrade.exitDate}</span>
+              </div>
 
-          <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
-            <span className="text-[11px] text-slate-400 font-medium block">Tasa de Acierto</span>
-            <span className="text-lg sm:text-xl font-bold text-white mt-1 block">
-              {simulation.metrics.winRate}%
-            </span>
-            <span className="text-[10px] text-slate-400">
-              {simulation.metrics.winningTrades}W / {simulation.metrics.losingTrades}L
-            </span>
-          </div>
+              <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
+                <span className="text-[11px] text-slate-400 font-medium block">Retorno del Mes</span>
+                <span className={`text-lg sm:text-xl font-bold mt-1 block ${selectedTrade.returnPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {selectedTrade.returnPct >= 0 ? '+' : ''}{selectedTrade.returnPct}%
+                </span>
+                <span className="text-[10px] text-slate-400">{selectedTrade.shares} acciones</span>
+              </div>
 
-          <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
-            <span className="text-[11px] text-slate-400 font-medium block">Profit Factor</span>
-            <span className="text-lg sm:text-xl font-bold text-white mt-1 block">
-              {simulation.metrics.profitFactor}x
-            </span>
-            <span className="text-[10px] text-emerald-500 font-medium">Asimetría positiva</span>
-          </div>
+              <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
+                <span className="text-[11px] text-slate-400 font-medium block">PnL en Dólares ($)</span>
+                <span className={`text-lg sm:text-xl font-bold mt-1 block ${selectedTrade.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {selectedTrade.pnl >= 0 ? '+' : ''}${selectedTrade.pnl.toLocaleString()}
+                </span>
+                <span className="text-[10px] text-slate-500">Ganancia neta</span>
+              </div>
 
-          <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
-            <span className="text-[11px] text-slate-400 font-medium block">Max Drawdown</span>
-            <span className="text-lg sm:text-xl font-bold text-rose-400 mt-1 block">
-              -{simulation.metrics.maxDrawdownPct}%
-            </span>
-            <span className="text-[10px] text-slate-500">Caída máx. de pico</span>
-          </div>
+              <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
+                <span className="text-[11px] text-slate-400 font-medium block">Saldo al Cierre</span>
+                <span className="text-lg sm:text-xl font-bold text-white mt-1 block">
+                  ${selectedTrade.balance.toLocaleString()}
+                </span>
+                <span className="text-[10px] text-emerald-500 font-medium font-sans">
+                  {selectedTrade.exitReason}
+                </span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
+                <span className="text-[11px] text-slate-400 font-medium block">Capital Inicial</span>
+                <span className="text-lg sm:text-xl font-bold text-white mt-1 block">
+                  ${simulation.metrics.initialCapital.toLocaleString()}
+                </span>
+                <span className="text-[10px] text-slate-500">Base simulación</span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
+                <span className="text-[11px] text-slate-400 font-medium block">Capital Final</span>
+                <span className={`text-lg sm:text-xl font-bold mt-1 block ${simulation.metrics.finalCapital >= simulation.metrics.initialCapital ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  ${simulation.metrics.finalCapital.toLocaleString()}
+                </span>
+                <span className="text-[10px] text-emerald-500 font-medium">
+                  {simulation.metrics.totalReturnPct > 0 ? '+' : ''}{simulation.metrics.totalReturnPct}%
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
+                <span className="text-[11px] text-slate-400 font-medium block">PnL Total</span>
+                <span className={`text-lg sm:text-xl font-bold mt-1 block ${simulation.metrics.totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {simulation.metrics.totalPnl > 0 ? '+' : ''}${simulation.metrics.totalPnl.toLocaleString()}
+                </span>
+                <span className="text-[10px] text-slate-500">Ganancia acumulada</span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
+                <span className="text-[11px] text-slate-400 font-medium block">Tasa de Acierto</span>
+                <span className="text-lg sm:text-xl font-bold text-white mt-1 block">
+                  {simulation.metrics.winRate}%
+                </span>
+                <span className="text-[10px] text-slate-400">
+                  {simulation.metrics.winningTrades}W / {simulation.metrics.losingTrades}L
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
+                <span className="text-[11px] text-slate-400 font-medium block">Profit Factor</span>
+                <span className="text-lg sm:text-xl font-bold text-white mt-1 block">
+                  {simulation.metrics.profitFactor}x
+                </span>
+                <span className="text-[10px] text-emerald-500 font-medium">Asimetría positiva</span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
+                <span className="text-[11px] text-slate-400 font-medium block">Max Drawdown</span>
+                <span className="text-lg sm:text-xl font-bold text-rose-400 mt-1 block">
+                  -{simulation.metrics.maxDrawdownPct}%
+                </span>
+                <span className="text-[10px] text-slate-500">Caída máx. de pico</span>
+              </div>
+            </>
+          )}
         </section>
 
         {/* TAB 1: SIMULATOR & EQUITY CURVE */}
@@ -662,37 +907,6 @@ export default function DashboardPage() {
               )}
             </section>
 
-            {/* Upcoming Signal Card */}
-            <section className="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-5 backdrop-blur-sm relative">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
-                    <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
-                      Próxima Oportunidad Mensual Detectada
-                    </span>
-                  </div>
-                  <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                    Ciclo OPEX Diciembre 2026 — Vencimiento: 18 de Diciembre
-                  </h3>
-                  <p className="text-xs text-slate-300 max-w-3xl leading-relaxed">
-                    Ventana de entrada estimada: <strong>8 al 9 de Diciembre de 2026</strong> (8 sesiones previas al 3er viernes). El algoritmo evalúa el sesgo de QQQ: si cotiza extendido se emite compra de <strong>SQQQ</strong>; si cotiza en retroceso hacia soporte se emite compra de <strong>TQQQ</strong>.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-3 shrink-0">
-                  <div className="px-4 py-2.5 rounded-xl bg-slate-900/90 border border-emerald-500/40 text-center">
-                    <span className="text-[10px] uppercase text-slate-400 block font-semibold">Activo Sugerido</span>
-                    <span className="text-base font-black text-emerald-400">SQQQ (3x Short)</span>
-                  </div>
-                  <div className="px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-center">
-                    <span className="text-[10px] uppercase text-slate-400 block font-semibold">Capital Asignado</span>
-                    <span className="text-base font-black text-white">${initialCapital.toLocaleString()}.00</span>
-                  </div>
-                </div>
-              </div>
-            </section>
-
             {/* Interactive Parameter Simulator */}
             <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
@@ -709,6 +923,7 @@ export default function DashboardPage() {
                       setStopLossPct(10);
                       setTakeProfitPct(25);
                       setCompounding(true);
+                      setSelectedTradeId(null);
                     }}
                     className="flex items-center gap-1 text-emerald-400 hover:text-emerald-300 font-medium transition"
                   >
@@ -868,7 +1083,7 @@ export default function DashboardPage() {
                     Curva de Crecimiento del Capital (${initialCapital.toLocaleString()} USD)
                   </h3>
                   <p className="text-xs text-slate-400">
-                    Evolución mes a mes desde 2020 hasta 2026 ejecutando la estrategia en días OPEX
+                    Haz clic en cualquier punto del gráfico para aislar ese mes específico y revisar sus estadísticas
                   </p>
                 </div>
                 <div className="flex items-center gap-4 text-xs font-medium">
@@ -885,7 +1100,16 @@ export default function DashboardPage() {
 
               <div className="h-80 w-full pt-2">
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={chartData} margin={{ top: 10, right: 10, left: 10, bottom: 0 }}>
+                  <AreaChart
+                    data={chartData}
+                    margin={{ top: 10, right: 10, left: 10, bottom: 0 }}
+                    onClick={(e) => {
+                      if (e && e.activePayload && e.activePayload[0]) {
+                        const id = e.activePayload[0].payload.id;
+                        if (id > 0) setSelectedTradeId(id);
+                      }
+                    }}
+                  >
                     <defs>
                       <linearGradient id="colorBalance" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor="#10b981" stopOpacity={0.4}/>
@@ -922,6 +1146,9 @@ export default function DashboardPage() {
                                   Resultado mes: {data.pnl > 0 ? '+' : ''}${data.pnl?.toLocaleString()}
                                 </p>
                               )}
+                              <p className="text-[10px] text-slate-400 font-sans pt-1">
+                                Click para aislar este mes en el dashboard
+                              </p>
                             </div>
                           );
                         }
@@ -943,7 +1170,267 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* TAB 2: YEARLY BREAKDOWN */}
+        {/* TAB 2: PRÓXIMA ENTRADA & PARÁMETROS EXACTOS DE ORDEN */}
+        {activeTab === 'signal' && (
+          <div className="space-y-6">
+            <section className="rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-slate-900 via-slate-900/90 to-emerald-950/30 p-6 space-y-6 shadow-2xl relative overflow-hidden">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="w-3 h-3 rounded-full bg-emerald-400 animate-ping"></span>
+                    <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
+                      Ficha de Orden Técnica — Próximo Ciclo OPEX
+                    </span>
+                  </div>
+                  <h3 className="text-2xl font-black text-white">
+                    Parámetros de Ejecución: Diciembre 2026
+                  </h3>
+                  <p className="text-xs text-slate-300">
+                    Cálculo matemático de la orden con un capital asignado de <strong>${initialCapital.toLocaleString()} USD</strong>
+                  </p>
+                </div>
+
+                {/* Asset switcher toggle */}
+                <div className="flex items-center gap-2 bg-slate-950 p-1.5 rounded-xl border border-slate-800">
+                  <span className="text-xs text-slate-400 font-medium px-2">Activo a Evaluar:</span>
+                  <button
+                    onClick={() => setNextTradeAsset('SQQQ')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                      nextTradeAsset === 'SQQQ'
+                        ? 'bg-rose-500 text-white shadow-lg shadow-rose-500/20'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    SQQQ (Bear 3x)
+                  </button>
+                  <button
+                    onClick={() => setNextTradeAsset('TQQQ')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                      nextTradeAsset === 'TQQQ'
+                        ? 'bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/20'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    TQQQ (Bull 3x)
+                  </button>
+                </div>
+              </div>
+
+              {/* Order Parameters Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                {/* 1. Entry Window & Price */}
+                <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
+                    <span>1. Entrada (8 Días Antes)</span>
+                    <Clock className="w-4 h-4 text-emerald-400" />
+                  </div>
+                  <div className="font-mono">
+                    <span className="text-xl font-bold text-white block">
+                      ${nextOrderParams.estPrice.toFixed(2)}
+                    </span>
+                    <span className="text-xs text-slate-400 block mt-1">
+                      {nextOrderParams.entryWindow}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-800/80">
+                    Tipo de orden: <strong className="text-white">Limit / Market at Close</strong>
+                  </div>
+                </div>
+
+                {/* 2. Position Size (Shares) */}
+                <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
+                    <span>2. Tamaño de Posición</span>
+                    <DollarSign className="w-4 h-4 text-emerald-400" />
+                  </div>
+                  <div className="font-mono">
+                    <span className="text-xl font-bold text-white block">
+                      {nextOrderParams.shares.toLocaleString()} Acciones
+                    </span>
+                    <span className="text-xs text-slate-400 block mt-1">
+                      Inversión: ${nextOrderParams.totalInvested.toLocaleString()} USD
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-800/80">
+                    Ticker broker: <strong className="text-emerald-400">{nextOrderParams.asset}</strong>
+                  </div>
+                </div>
+
+                {/* 3. Stop Loss Exit */}
+                <div className="p-4 rounded-xl bg-rose-950/20 border border-rose-500/30 space-y-2">
+                  <div className="flex items-center justify-between text-xs text-rose-300 font-medium">
+                    <span>3. Stop Loss ({stopLossPct}%)</span>
+                    <ShieldAlert className="w-4 h-4 text-rose-400" />
+                  </div>
+                  <div className="font-mono">
+                    <span className="text-xl font-bold text-rose-400 block">
+                      ${nextOrderParams.slPrice.toFixed(2)}
+                    </span>
+                    <span className="text-xs text-rose-300/80 block mt-1">
+                      Riesgo Máx: -${nextOrderParams.maxLossDollars.toLocaleString()} USD
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-rose-300/70 pt-1 border-t border-rose-500/20">
+                    Condición: <strong className="text-white">Cierre si toca SL intradía</strong>
+                  </div>
+                </div>
+
+                {/* 4. Take Profit Exit */}
+                <div className="p-4 rounded-xl bg-emerald-950/20 border border-emerald-500/30 space-y-2">
+                  <div className="flex items-center justify-between text-xs text-emerald-300 font-medium">
+                    <span>4. Take Profit (+{takeProfitPct}%)</span>
+                    <Target className="w-4 h-4 text-emerald-400" />
+                  </div>
+                  <div className="font-mono">
+                    <span className="text-xl font-bold text-emerald-400 block">
+                      ${nextOrderParams.tpPrice.toFixed(2)}
+                    </span>
+                    <span className="text-xs text-emerald-300/80 block mt-1">
+                      Ganancia Obj: +${nextOrderParams.targetProfitDollars.toLocaleString()} USD
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-emerald-300/70 pt-1 border-t border-emerald-500/20">
+                    Ratio R/B: <strong className="text-white">1 : {nextOrderParams.riskRewardRatio}</strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* Execution Checklist Guide */}
+              <div className="p-5 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+                <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Crosshair className="w-4 h-4 text-emerald-400" />
+                  Checklist Paso a Paso para Colocar la Orden en tu Broker
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-slate-300">
+                  <div className="p-3 rounded-lg bg-slate-900/60 border border-slate-800 space-y-1">
+                    <strong className="text-emerald-400 block">Paso 1: Apertura de Posición (Día -8)</strong>
+                    <p className="text-slate-400 text-[11px]">
+                      El <strong>8 de Diciembre de 2026</strong> a las 15:50 EST, verifica si QQQ está sobreextendido al alza (comprar <strong>SQQQ</strong>) o sobrevendido a la baja (comprar <strong>TQQQ</strong>). Envía orden de compra por <strong>{nextOrderParams.shares} acciones</strong>.
+                    </p>
+                  </div>
+
+                  <div className="p-3 rounded-lg bg-slate-900/60 border border-slate-800 space-y-1">
+                    <strong className="text-amber-400 block">Paso 2: Orden Bracket OCO (Protección)</strong>
+                    <p className="text-slate-400 text-[11px]">
+                      Coloca una orden OCO (One-Cancels-Other): Stop Loss en <strong>${nextOrderParams.slPrice.toFixed(2)}</strong> (-{stopLossPct}%) y orden de venta límite Take Profit en <strong>${nextOrderParams.tpPrice.toFixed(2)}</strong> (+{takeProfitPct}%).
+                    </p>
+                  </div>
+
+                  <div className="p-3 rounded-lg bg-slate-900/60 border border-slate-800 space-y-1">
+                    <strong className="text-blue-400 block">Paso 3: Cierre en Vencimiento (OPEX)</strong>
+                    <p className="text-slate-400 text-[11px]">
+                      Si no ha tocado ni SL ni TP para el <strong>viernes 18 de Diciembre</strong>, cancela la orden OCO y cierra la posición a mercado a las 15:50 EST antes del campanazo final de expiración.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* TAB 3: GAUSSIAN DISTRIBUTION (CAMPANA DE GAUSS) */}
+        {activeTab === 'gauss' && (
+          <div className="space-y-6">
+            <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <Bell className="w-5 h-5 text-emerald-400" />
+                    Campana de Gauss: Distribución de Probabilidad de Rendimientos Mensuales
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Frecuencia real de retornos (%) comparada contra la curva teórica normal gaussiana
+                  </p>
+                </div>
+                <span className="text-xs px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300">
+                  {gaussianData.totalTrades} Ciclos Analizados
+                </span>
+              </div>
+
+              {/* Statistical Metrics Highlights */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
+                  <span className="text-[10px] text-slate-400 uppercase font-semibold block">Media Mensual (μ)</span>
+                  <span className={`text-lg font-bold mt-0.5 block ${gaussianData.mean >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    {gaussianData.mean >= 0 ? '+' : ''}{gaussianData.mean}%
+                  </span>
+                  <span className="text-[10px] text-slate-500">Esperanza matemática</span>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
+                  <span className="text-[10px] text-slate-400 uppercase font-semibold block">Volatilidad (σ)</span>
+                  <span className="text-lg font-bold text-white mt-0.5 block">
+                    {gaussianData.std}%
+                  </span>
+                  <span className="text-[10px] text-slate-500">Desviación estándar</span>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
+                  <span className="text-[10px] text-slate-400 uppercase font-semibold block">Asimetría (Skewness)</span>
+                  <span className={`text-lg font-bold mt-0.5 block ${gaussianData.skewness >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    {gaussianData.skewness >= 0 ? '+' : ''}{gaussianData.skewness}
+                  </span>
+                  <span className="text-[10px] text-slate-500">
+                    {gaussianData.skewness >= 0 ? 'Sesgo positivo (Hacia ganancias)' : 'Sesgo negativo'}
+                  </span>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
+                  <span className="text-[10px] text-slate-400 uppercase font-semibold block">VaR 95% Paramétrico</span>
+                  <span className="text-lg font-bold text-rose-400 mt-0.5 block">
+                    {gaussianData.var95}%
+                  </span>
+                  <span className="text-[10px] text-slate-500">Pérdida máx. esperada 95%</span>
+                </div>
+              </div>
+
+              {/* Gaussian Composed Chart */}
+              <div className="h-80 w-full pt-2">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={gaussianData.bins} margin={{ top: 10, right: 10, left: 10, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <XAxis dataKey="range" stroke="#64748b" fontSize={11} tickLine={false} />
+                    <YAxis stroke="#64748b" fontSize={11} tickLine={false} label={{ value: 'Nº Operaciones', angle: -90, position: 'insideLeft', fill: '#64748b', fontSize: 10 }} />
+                    <Tooltip
+                      content={({ active, payload }) => {
+                        if (active && payload && payload.length) {
+                          const d = payload[0].payload;
+                          return (
+                            <div className="p-3 bg-slate-900 border border-slate-700 rounded-xl shadow-xl text-xs space-y-1">
+                              <p className="font-bold text-white">Rango de Retorno: {d.range}</p>
+                              <p className="text-emerald-400 font-semibold">
+                                Operaciones reales: {d.frecuenciaReal} ({d.pctTotal}%)
+                              </p>
+                              <p className="text-teal-300">
+                                Curva Gauss teórica: {d.campanaGauss} operaciones
+                              </p>
+                            </div>
+                          );
+                        }
+                        return null;
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
+                    <Bar dataKey="frecuenciaReal" name="Frecuencia Real de Trades" fill="#10b981" radius={[4, 4, 0, 0]} opacity={0.85} />
+                    <Line type="basis" dataKey="campanaGauss" name="Campana de Gauss (Ajuste Normal)" stroke="#38bdf8" strokeWidth={3} dot={{ r: 4, fill: '#38bdf8' }} />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 leading-relaxed space-y-2">
+                <div className="flex items-center gap-2 text-emerald-400 font-bold">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Interpretación Cuantitativa de la Campana</span>
+                </div>
+                <p>
+                  La distribución evidencia una clara <strong>asimetría positiva (Right-Skewed)</strong>: las operaciones perdedoras están rígidamente acotadas por el Stop Loss del -10%, mientras que las operaciones ganadoras se extienden libremente hacia la derecha (+20% a +25%), creando la esperanza matemática positiva que permite crecer una cuenta de <strong>${initialCapital.toLocaleString()} USD</strong> en el tiempo.
+                </p>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* TAB 4: YEARLY BREAKDOWN */}
         {activeTab === 'yearly' && (
           <div className="space-y-6">
             <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-5">
@@ -1070,7 +1557,7 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* TAB 3: MONTHLY SEASONALITY & BEST MONTHS */}
+        {/* TAB 5: MONTHLY SEASONALITY & BEST MONTHS */}
         {activeTab === 'seasonality' && (
           <div className="space-y-6">
             <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-6">
@@ -1091,7 +1578,6 @@ export default function DashboardPage() {
 
               {/* Top 3 Best & Worst Highlights */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Best Months */}
                 <div className="p-4 rounded-xl bg-emerald-950/20 border border-emerald-500/30 space-y-3">
                   <div className="flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-wider">
                     <ArrowUpRight className="w-4 h-4" />
@@ -1122,7 +1608,6 @@ export default function DashboardPage() {
                   </div>
                 </div>
 
-                {/* Worst Months */}
                 <div className="p-4 rounded-xl bg-rose-950/20 border border-rose-500/30 space-y-3">
                   <div className="flex items-center gap-2 text-rose-400 text-xs font-bold uppercase tracking-wider">
                     <ArrowDownRight className="w-4 h-4" />
@@ -1264,7 +1749,7 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* TAB 4: MARKET REGIMES (BAJISTA / ALCISTA / LATERAL) */}
+        {/* TAB 6: MARKET REGIMES (BAJISTA / ALCISTA / LATERAL) */}
         {activeTab === 'regimes' && (
           <div className="space-y-6">
             <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-6">
@@ -1387,7 +1872,7 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* TAB 5: TRADES LOG TABLE */}
+        {/* TAB 7: TRADES LOG TABLE */}
         {activeTab === 'trades' && (
           <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -1397,7 +1882,7 @@ export default function DashboardPage() {
                   Registro Histórico de Operaciones Mensuales ({filteredTrades.length} meses)
                 </h3>
                 <p className="text-xs text-slate-400">
-                  Detalle de cada entrada 8 días antes del 3er viernes y salida en vencimiento
+                  Haz clic en cualquier fila para aislar ese mes específico en todo el Dashboard
                 </p>
               </div>
 
@@ -1433,6 +1918,16 @@ export default function DashboardPage() {
                   <option value="WIN">Ganadoras</option>
                   <option value="LOSS">Perdedoras</option>
                 </select>
+
+                {selectedTradeId !== null && (
+                  <button
+                    onClick={() => setSelectedTradeId(null)}
+                    className="px-2.5 py-1.5 rounded-lg bg-rose-500/20 text-rose-400 border border-rose-500/30 font-medium hover:bg-rose-500/30 transition flex items-center gap-1"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Quitar Selección</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1454,8 +1949,17 @@ export default function DashboardPage() {
                 <tbody className="divide-y divide-slate-800/60 font-mono">
                   {filteredTrades.map(trade => {
                     const isWin = trade.pnl >= 0;
+                    const isSelected = selectedTradeId === trade.id;
                     return (
-                      <tr key={trade.id} className="hover:bg-slate-800/40 transition">
+                      <tr
+                        key={trade.id}
+                        onClick={() => setSelectedTradeId(isSelected ? null : trade.id)}
+                        className={`cursor-pointer transition ${
+                          isSelected
+                            ? 'bg-emerald-500/15 border-l-4 border-l-emerald-500'
+                            : 'hover:bg-slate-800/40'
+                        }`}
+                      >
                         <td className="py-3 px-3 font-medium text-white">
                           <span className="font-sans font-semibold">{trade.monthName}</span>
                           <span className="text-[10px] text-slate-500 block font-mono">OPEX: {trade.targetOpexDate}</span>
@@ -1546,7 +2050,7 @@ export default function DashboardPage() {
       {/* Footer */}
       <footer className="border-t border-slate-800/80 bg-slate-950 py-6 text-center text-xs text-slate-500">
         <p>
-          Estrategia Cuantitativa "Especulación 8 Días de Vencimientos de Contratos Mensuales" | Análisis de Video Hyenuk Chu | TQQQ & SQQQ ($10,000 USD)
+          Estrategia Cuantitativa "Especulación 8 Días de Vencimientos de Contratos Mensuales" | Análisis de Video Hyenuk Chu | TQQQ & SQQQ (${initialCapital.toLocaleString()} USD)
         </p>
       </footer>
     </div>
