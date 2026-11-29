@@ -68,7 +68,14 @@ export default function DashboardPage() {
 
   // Next entry trade override (for testing order parameters on SQQQ vs TQQQ)
   const [nextTradeAsset, setNextTradeAsset] = useState<'SQQQ' | 'TQQQ'>('SQQQ');
-  
+
+  // Decision checklist criteria state (TQQQ vs SQQQ)
+  const [checkMomentum, setCheckMomentum] = useState<'sqqq' | 'tqqq' | 'neutral'>('sqqq');
+  const [checkEMA, setCheckEMA] = useState<'sqqq' | 'tqqq' | 'neutral'>('sqqq');
+  const [checkLevels, setCheckLevels] = useState<'sqqq' | 'tqqq' | 'neutral'>('sqqq');
+  const [checkRSI, setCheckRSI] = useState<'sqqq' | 'tqqq' | 'neutral'>('sqqq');
+  const [checkCandle, setCheckCandle] = useState<'sqqq' | 'tqqq' | 'neutral'>('sqqq');
+
   // Table filters
   const [filterYear, setFilterYear] = useState<string>('ALL');
   const [filterAsset, setFilterAsset] = useState<string>('ALL');
@@ -90,7 +97,7 @@ export default function DashboardPage() {
       .then(d => {
         if (d.dbStatus) setDbStatus(d.dbStatus);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const refreshDb = async () => {
@@ -160,7 +167,7 @@ export default function DashboardPage() {
         pnl: Number(pnl.toFixed(2)),
         balance: Number(currentBalance.toFixed(2)),
         // Additional field for pre-trade balance
-        ...( { preBalance: Number(startBalanceOfTrade.toFixed(2)) } as any )
+        ...({ preBalance: Number(startBalanceOfTrade.toFixed(2)) } as any)
       });
     });
 
@@ -318,6 +325,41 @@ export default function DashboardPage() {
       riskRewardRatio,
     };
   }, [nextTradeAsset, initialCapital, stopLossPct, takeProfitPct]);
+
+  // Decision Checklist Evaluation Score
+  const checklistEvaluation = useMemo(() => {
+    let sqqqScore = 0;
+    let tqqqScore = 0;
+
+    if (checkMomentum === 'sqqq') sqqqScore++;
+    else if (checkMomentum === 'tqqq') tqqqScore++;
+
+    if (checkEMA === 'sqqq') sqqqScore++;
+    else if (checkEMA === 'tqqq') tqqqScore++;
+
+    if (checkLevels === 'sqqq') sqqqScore++;
+    else if (checkLevels === 'tqqq') tqqqScore++;
+
+    if (checkRSI === 'sqqq') sqqqScore++;
+    else if (checkRSI === 'tqqq') tqqqScore++;
+
+    if (checkCandle === 'sqqq') sqqqScore++;
+    else if (checkCandle === 'tqqq') tqqqScore++;
+
+    const total = 5;
+    let recommended: 'SQQQ' | 'TQQQ' | 'NEUTRAL' = 'NEUTRAL';
+    let confidence = 50;
+
+    if (sqqqScore > tqqqScore) {
+      recommended = 'SQQQ';
+      confidence = Math.round((sqqqScore / total) * 100);
+    } else if (tqqqScore > sqqqScore) {
+      recommended = 'TQQQ';
+      confidence = Math.round((tqqqScore / total) * 100);
+    }
+
+    return { sqqqScore, tqqqScore, recommended, confidence };
+  }, [checkMomentum, checkEMA, checkLevels, checkRSI, checkCandle]);
 
   // 3. Yearly Performance Breakdown Calculation
   const yearlyStats = useMemo(() => {
@@ -591,11 +633,10 @@ export default function DashboardPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex overflow-x-auto gap-2 py-2.5">
           <button
             onClick={() => setActiveTab('simulator')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
-              activeTab === 'simulator'
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${activeTab === 'simulator'
                 ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
                 : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
-            }`}
+              }`}
           >
             <Sliders className="w-4 h-4" />
             <span>Simulador & Curva (${initialCapital.toLocaleString()})</span>
@@ -603,11 +644,10 @@ export default function DashboardPage() {
 
           <button
             onClick={() => setActiveTab('signal')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
-              activeTab === 'signal'
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${activeTab === 'signal'
                 ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
                 : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
-            }`}
+              }`}
           >
             <Target className="w-4 h-4 text-emerald-400" />
             <span className="font-bold text-white">🎯 Próxima Entrada (Parámetros)</span>
@@ -616,11 +656,10 @@ export default function DashboardPage() {
 
           <button
             onClick={() => setActiveTab('gauss')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
-              activeTab === 'gauss'
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${activeTab === 'gauss'
                 ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
                 : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
-            }`}
+              }`}
           >
             <Bell className="w-4 h-4" />
             <span>Campana de Gauss (Distribución)</span>
@@ -628,11 +667,10 @@ export default function DashboardPage() {
 
           <button
             onClick={() => setActiveTab('yearly')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
-              activeTab === 'yearly'
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${activeTab === 'yearly'
                 ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
                 : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
-            }`}
+              }`}
           >
             <Calendar className="w-4 h-4" />
             <span>Rendimiento por Años</span>
@@ -641,11 +679,10 @@ export default function DashboardPage() {
 
           <button
             onClick={() => setActiveTab('seasonality')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
-              activeTab === 'seasonality'
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${activeTab === 'seasonality'
                 ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
                 : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
-            }`}
+              }`}
           >
             <Award className="w-4 h-4" />
             <span>Estacionalidad & Mejores Meses</span>
@@ -653,11 +690,10 @@ export default function DashboardPage() {
 
           <button
             onClick={() => setActiveTab('regimes')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
-              activeTab === 'regimes'
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${activeTab === 'regimes'
                 ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
                 : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
-            }`}
+              }`}
           >
             <Compass className="w-4 h-4" />
             <span>Régimen (Bajista / Alcista / Lateral)</span>
@@ -665,11 +701,10 @@ export default function DashboardPage() {
 
           <button
             onClick={() => setActiveTab('trades')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
-              activeTab === 'trades'
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${activeTab === 'trades'
                 ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
                 : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
-            }`}
+              }`}
           >
             <Activity className="w-4 h-4" />
             <span>Registro Operaciones ({simulation.trades.length})</span>
@@ -847,7 +882,7 @@ export default function DashboardPage() {
             {/* Strategy Overview Banner */}
             <section className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900/90 to-slate-950 p-5 shadow-xl relative overflow-hidden">
               <div className="absolute right-0 top-0 translate-x-12 -translate-y-8 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
-              
+
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="space-y-2 max-w-3xl">
                   <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400 uppercase tracking-wider">
@@ -968,11 +1003,10 @@ export default function DashboardPage() {
                       <button
                         key={amount}
                         onClick={() => setInitialCapital(amount)}
-                        className={`px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold transition ${
-                          initialCapital === amount
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold transition ${initialCapital === amount
                             ? 'bg-emerald-500 text-slate-950 font-bold shadow-md'
                             : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800'
-                        }`}
+                          }`}
                       >
                         ${amount >= 1000 ? `${amount / 1000}k` : amount}
                       </button>
@@ -1112,8 +1146,8 @@ export default function DashboardPage() {
                   >
                     <defs>
                       <linearGradient id="colorBalance" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#10b981" stopOpacity={0.4}/>
-                        <stop offset="95%" stopColor="#10b981" stopOpacity={0.0}/>
+                        <stop offset="5%" stopColor="#10b981" stopOpacity={0.4} />
+                        <stop offset="95%" stopColor="#10b981" stopOpacity={0.0} />
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
@@ -1173,6 +1207,289 @@ export default function DashboardPage() {
         {/* TAB 2: PRÓXIMA ENTRADA & PARÁMETROS EXACTOS DE ORDEN */}
         {activeTab === 'signal' && (
           <div className="space-y-6">
+
+            {/* Decision Checklist Section (TQQQ vs SQQQ) */}
+            <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-6 shadow-xl">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Target className="w-4 h-4 text-emerald-400" />
+                    <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
+                      Checklist de Decisión de Entrada (Hyenuk Chu)
+                    </span>
+                  </div>
+                  <h3 className="text-xl font-bold text-white">
+                    ¿Comprar TQQQ (Bull 3x) o SQQQ (Bear 3x) en la Ventana de 8 Días?
+                  </h3>
+                  <p className="text-xs text-slate-300">
+                    Evalúa las 5 condiciones técnicas del Nasdaq (QQQ) a 8 sesiones del vencimiento para determinar el activo a operar
+                  </p>
+                </div>
+
+                {/* Score & Verdict Banner */}
+                <div className={`p-4 rounded-xl border flex items-center gap-4 ${checklistEvaluation.recommended === 'SQQQ'
+                    ? 'bg-rose-950/30 border-rose-500/40'
+                    : checklistEvaluation.recommended === 'TQQQ'
+                      ? 'bg-emerald-950/30 border-emerald-500/40'
+                      : 'bg-slate-950 border-slate-800'
+                  }`}>
+                  <div>
+                    <span className="text-[10px] uppercase font-semibold text-slate-400 block">Veredicto del Checklist:</span>
+                    <span className={`text-lg font-black block ${checklistEvaluation.recommended === 'SQQQ'
+                        ? 'text-rose-400'
+                        : checklistEvaluation.recommended === 'TQQQ'
+                          ? 'text-emerald-400'
+                          : 'text-amber-400'
+                      }`}>
+                      {checklistEvaluation.recommended === 'SQQQ' && 'SEÑAL: COMPRAR SQQQ (3x Short)'}
+                      {checklistEvaluation.recommended === 'TQQQ' && 'SEÑAL: COMPRAR TQQQ (3x Bull)'}
+                      {checklistEvaluation.recommended === 'NEUTRAL' && 'SEÑAL NEUTRAL (Esperar)'}
+                    </span>
+                    <span className="text-[11px] text-slate-300 font-mono">
+                      Confianza: {checklistEvaluation.confidence}% ({checklistEvaluation.recommended === 'SQQQ' ? checklistEvaluation.sqqqScore : checklistEvaluation.tqqqScore}/5 Criterios)
+                    </span>
+                  </div>
+
+                  {checklistEvaluation.recommended !== 'NEUTRAL' && (
+                    <button
+                      onClick={() => setNextTradeAsset(checklistEvaluation.recommended as 'SQQQ' | 'TQQQ')}
+                      className={`px-3 py-2 rounded-lg text-xs font-bold transition shadow-lg ${checklistEvaluation.recommended === 'SQQQ'
+                          ? 'bg-rose-500 hover:bg-rose-600 text-white shadow-rose-500/20'
+                          : 'bg-emerald-500 hover:bg-emerald-600 text-slate-950 shadow-emerald-500/20'
+                        }`}
+                    >
+                      Cargar en Orden
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* 5 Interactive Criteria Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3.5">
+                {/* Check 1 */}
+                <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-white">1. Tendencia 5-8 Días</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">QQQ</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">¿Cómo llegó el mercado a los 8 días antes del 3er viernes?</p>
+                  <div className="space-y-1.5 text-xs">
+                    <button
+                      onClick={() => setCheckMomentum('sqqq')}
+                      className={`w-full text-left p-2 rounded-lg text-[11px] transition ${checkMomentum === 'sqqq'
+                          ? 'bg-rose-500/20 border border-rose-500 text-rose-300 font-bold'
+                          : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                    >
+                      ▲ Subida Fuerte (+1.5% a +5%) <span className="block text-[9px] text-rose-400">→ SQQQ</span>
+                    </button>
+                    <button
+                      onClick={() => setCheckMomentum('tqqq')}
+                      className={`w-full text-left p-2 rounded-lg text-[11px] transition ${checkMomentum === 'tqqq'
+                          ? 'bg-emerald-500/20 border border-emerald-500 text-emerald-300 font-bold'
+                          : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                    >
+                      ▼ Caída / Corrección (-1.5% a -5%) <span className="block text-[9px] text-emerald-400">→ TQQQ</span>
+                    </button>
+                    <button
+                      onClick={() => setCheckMomentum('neutral')}
+                      className={`w-full text-left p-1.5 rounded-lg text-[10px] transition ${checkMomentum === 'neutral'
+                          ? 'bg-slate-800 border border-slate-600 text-white font-bold'
+                          : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                    >
+                      ═ Sin tendencia clara
+                    </button>
+                  </div>
+                </div>
+
+                {/* Check 2 */}
+                <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-white">2. Medias Móviles</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">EMA 8/21</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">Posición respecto a la EMA 8 y EMA 21 en velas diarias</p>
+                  <div className="space-y-1.5 text-xs">
+                    <button
+                      onClick={() => setCheckEMA('sqqq')}
+                      className={`w-full text-left p-2 rounded-lg text-[11px] transition ${checkEMA === 'sqqq'
+                          ? 'bg-rose-500/20 border border-rose-500 text-rose-300 font-bold'
+                          : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                    >
+                      ▲ Muy alejado sobre EMA 8/21 <span className="block text-[9px] text-rose-400">→ SQQQ</span>
+                    </button>
+                    <button
+                      onClick={() => setCheckEMA('tqqq')}
+                      className={`w-full text-left p-2 rounded-lg text-[11px] transition ${checkEMA === 'tqqq'
+                          ? 'bg-emerald-500/20 border border-emerald-500 text-emerald-300 font-bold'
+                          : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                    >
+                      ▼ Bajo EMA 8 testeando soporte <span className="block text-[9px] text-emerald-400">→ TQQQ</span>
+                    </button>
+                    <button
+                      onClick={() => setCheckEMA('neutral')}
+                      className={`w-full text-left p-1.5 rounded-lg text-[10px] transition ${checkEMA === 'neutral'
+                          ? 'bg-slate-800 border border-slate-600 text-white font-bold'
+                          : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                    >
+                      ═ Enredado entre medias
+                    </button>
+                  </div>
+                </div>
+
+                {/* Check 3 */}
+                <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-white">3. Soporte / Resistencia</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">Nivel Clave</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">¿En qué zona de precios cotiza QQQ el día -8?</p>
+                  <div className="space-y-1.5 text-xs">
+                    <button
+                      onClick={() => setCheckLevels('sqqq')}
+                      className={`w-full text-left p-2 rounded-lg text-[11px] transition ${checkLevels === 'sqqq'
+                          ? 'bg-rose-500/20 border border-rose-500 text-rose-300 font-bold'
+                          : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                    >
+                      ▲ Testeando Techo / Resistencia <span className="block text-[9px] text-rose-400">→ SQQQ</span>
+                    </button>
+                    <button
+                      onClick={() => setCheckLevels('tqqq')}
+                      className={`w-full text-left p-2 rounded-lg text-[11px] transition ${checkLevels === 'tqqq'
+                          ? 'bg-emerald-500/20 border border-emerald-500 text-emerald-300 font-bold'
+                          : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                    >
+                      ▼ Testeando Suelo / Soporte Mayor <span className="block text-[9px] text-emerald-400">→ TQQQ</span>
+                    </button>
+                    <button
+                      onClick={() => setCheckLevels('neutral')}
+                      className={`w-full text-left p-1.5 rounded-lg text-[10px] transition ${checkLevels === 'neutral'
+                          ? 'bg-slate-800 border border-slate-600 text-white font-bold'
+                          : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                    >
+                      ═ En medio de canal
+                    </button>
+                  </div>
+                </div>
+
+                {/* Check 4 */}
+                <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-white">4. Oscilador RSI</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">RSI 14</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">Nivel de sobrecompra o sobreventa relativa</p>
+                  <div className="space-y-1.5 text-xs">
+                    <button
+                      onClick={() => setCheckRSI('sqqq')}
+                      className={`w-full text-left p-2 rounded-lg text-[11px] transition ${checkRSI === 'sqqq'
+                          ? 'bg-rose-500/20 border border-rose-500 text-rose-300 font-bold'
+                          : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                    >
+                      ▲ RSI &gt; 60 - 70 (Sobrecompra) <span className="block text-[9px] text-rose-400">→ SQQQ</span>
+                    </button>
+                    <button
+                      onClick={() => setCheckRSI('tqqq')}
+                      className={`w-full text-left p-2 rounded-lg text-[11px] transition ${checkRSI === 'tqqq'
+                          ? 'bg-emerald-500/20 border border-emerald-500 text-emerald-300 font-bold'
+                          : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                    >
+                      ▼ RSI &lt; 35 - 45 (Sobreventa) <span className="block text-[9px] text-emerald-400">→ TQQQ</span>
+                    </button>
+                    <button
+                      onClick={() => setCheckRSI('neutral')}
+                      className={`w-full text-left p-1.5 rounded-lg text-[10px] transition ${checkRSI === 'neutral'
+                          ? 'bg-slate-800 border border-slate-600 text-white font-bold'
+                          : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                    >
+                      ═ RSI Neutro (45 - 55)
+                    </button>
+                  </div>
+                </div>
+
+                {/* Check 5 */}
+                <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-white">5. Vela de Giro (Día -8)</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">Patrón</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">Formación de vela en la sesión de entrada</p>
+                  <div className="space-y-1.5 text-xs">
+                    <button
+                      onClick={() => setCheckCandle('sqqq')}
+                      className={`w-full text-left p-2 rounded-lg text-[11px] transition ${checkCandle === 'sqqq'
+                          ? 'bg-rose-500/20 border border-rose-500 text-rose-300 font-bold'
+                          : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                    >
+                      ▲ Rechazo / Martillo invertido <span className="block text-[9px] text-rose-400">→ SQQQ</span>
+                    </button>
+                    <button
+                      onClick={() => setCheckCandle('tqqq')}
+                      className={`w-full text-left p-2 rounded-lg text-[11px] transition ${checkCandle === 'tqqq'
+                          ? 'bg-emerald-500/20 border border-emerald-500 text-emerald-300 font-bold'
+                          : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                    >
+                      ▼ Rebote martillo / Envolvente verde <span className="block text-[9px] text-emerald-400">→ TQQQ</span>
+                    </button>
+                    <button
+                      onClick={() => setCheckCandle('neutral')}
+                      className={`w-full text-left p-1.5 rounded-lg text-[10px] transition ${checkCandle === 'neutral'
+                          ? 'bg-slate-800 border border-slate-600 text-white font-bold'
+                          : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                    >
+                      ═ Sin patrón claro
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Side by side Cheat Sheet */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                <div className="p-4 rounded-xl bg-rose-950/20 border border-rose-500/30 space-y-2 text-xs">
+                  <div className="flex items-center gap-2 text-rose-400 font-bold">
+                    <ArrowDownRight className="w-4 h-4" />
+                    <span>¿Cuándo se entra con SQQQ (3x Short)?</span>
+                  </div>
+                  <ul className="text-slate-300 space-y-1 text-[11px] list-disc list-inside">
+                    <li>QQQ subió con fuerza en los 5 a 8 días previos hacia el 3er viernes.</li>
+                    <li>El precio cotiza muy extendido por encima de la EMA 8 y EMA 21.</li>
+                    <li>Se aproxima o toca una resistencia mayor o máximos del mes anterior.</li>
+                    <li>RSI diario se ubica en zona de sobrecompra (&gt; 60 - 65).</li>
+                    <li>Aparece vela de cansancio, doji o mecha superior en la ventana del día -8.</li>
+                  </ul>
+                </div>
+
+                <div className="p-4 rounded-xl bg-emerald-950/20 border border-emerald-500/30 space-y-2 text-xs">
+                  <div className="flex items-center gap-2 text-emerald-400 font-bold">
+                    <ArrowUpRight className="w-4 h-4" />
+                    <span>¿Cuándo se entra con TQQQ (3x Bull)?</span>
+                  </div>
+                  <ul className="text-slate-300 space-y-1 text-[11px] list-disc list-inside">
+                    <li>QQQ experimentó retroceso o corrección bajista en los días previos.</li>
+                    <li>El precio cotiza por debajo de la EMA 8 buscando soporte dinámico.</li>
+                    <li>Llega a suelo mensual, línea de tendencia alcista o media de 50/200 sesiones.</li>
+                    <li>RSI diario se ubica en zona de sobreventa o rebote (&lt; 35 - 45).</li>
+                    <li>Aparece vela martillo, absorción compradora con mecha inferior en día -8.</li>
+                  </ul>
+                </div>
+              </div>
+            </section>
+
+            {/* Order Parameters Section */}
             <section className="rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-slate-900 via-slate-900/90 to-emerald-950/30 p-6 space-y-6 shadow-2xl relative overflow-hidden">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-800">
                 <div className="space-y-1">
@@ -1192,24 +1509,22 @@ export default function DashboardPage() {
 
                 {/* Asset switcher toggle */}
                 <div className="flex items-center gap-2 bg-slate-950 p-1.5 rounded-xl border border-slate-800">
-                  <span className="text-xs text-slate-400 font-medium px-2">Activo a Evaluar:</span>
+                  <span className="text-xs text-slate-400 font-medium px-2">Activo en la Orden:</span>
                   <button
                     onClick={() => setNextTradeAsset('SQQQ')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                      nextTradeAsset === 'SQQQ'
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${nextTradeAsset === 'SQQQ'
                         ? 'bg-rose-500 text-white shadow-lg shadow-rose-500/20'
                         : 'text-slate-400 hover:text-white'
-                    }`}
+                      }`}
                   >
                     SQQQ (Bear 3x)
                   </button>
                   <button
                     onClick={() => setNextTradeAsset('TQQQ')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                      nextTradeAsset === 'TQQQ'
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${nextTradeAsset === 'TQQQ'
                         ? 'bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/20'
                         : 'text-slate-400 hover:text-white'
-                    }`}
+                      }`}
                   >
                     TQQQ (Bull 3x)
                   </button>
@@ -1519,13 +1834,12 @@ export default function DashboardPage() {
                             {y.context}
                           </td>
                           <td className="py-3 px-3">
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              y.regime === 'Bajista'
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${y.regime === 'Bajista'
                                 ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
                                 : y.regime === 'Alcista'
-                                ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                                : 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
-                            }`}>
+                                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                                  : 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
+                              }`}>
                               {y.regime}
                             </span>
                           </td>
@@ -1770,24 +2084,22 @@ export default function DashboardPage() {
                   return (
                     <div
                       key={reg.name}
-                      className={`p-5 rounded-2xl border space-y-4 flex flex-col justify-between ${
-                        reg.name === 'Mercado Bajista'
+                      className={`p-5 rounded-2xl border space-y-4 flex flex-col justify-between ${reg.name === 'Mercado Bajista'
                           ? 'bg-amber-950/15 border-amber-500/30'
                           : reg.name === 'Mercado Alcista'
-                          ? 'bg-emerald-950/15 border-emerald-500/30'
-                          : 'bg-blue-950/15 border-blue-500/30'
-                      }`}
+                            ? 'bg-emerald-950/15 border-emerald-500/30'
+                            : 'bg-blue-950/15 border-blue-500/30'
+                        }`}
                     >
                       <div className="space-y-3">
                         <div className="flex items-center justify-between">
                           <span className="text-3xl">{reg.icon}</span>
-                          <span className={`px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
-                            reg.name === 'Mercado Bajista'
+                          <span className={`px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${reg.name === 'Mercado Bajista'
                               ? 'bg-amber-500/20 text-amber-400'
                               : reg.name === 'Mercado Alcista'
-                              ? 'bg-emerald-500/20 text-emerald-400'
-                              : 'bg-blue-500/20 text-blue-400'
-                          }`}>
+                                ? 'bg-emerald-500/20 text-emerald-400'
+                                : 'bg-blue-500/20 text-blue-400'
+                            }`}>
                             {reg.label}
                           </span>
                         </div>
@@ -1954,11 +2266,10 @@ export default function DashboardPage() {
                       <tr
                         key={trade.id}
                         onClick={() => setSelectedTradeId(isSelected ? null : trade.id)}
-                        className={`cursor-pointer transition ${
-                          isSelected
+                        className={`cursor-pointer transition ${isSelected
                             ? 'bg-emerald-500/15 border-l-4 border-l-emerald-500'
                             : 'hover:bg-slate-800/40'
-                        }`}
+                          }`}
                       >
                         <td className="py-3 px-3 font-medium text-white">
                           <span className="font-sans font-semibold">{trade.monthName}</span>
