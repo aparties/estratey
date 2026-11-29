@@ -2,8 +2,11 @@ const { Client } = require('pg');
 const fs = require('fs');
 const path = require('path');
 
-const connectionString = process.env.DATABASE_URL ||
-  'postgresql://neondb_owner:npg_U6WiflQ9pScT@ep-broad-sky-bdzx1xjy-pooler.c-8.us-east-2.aws.neon.tech/neondb?sslmode=require';
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) {
+  console.error('ERROR: Debes definir la variable DATABASE_URL en tu entorno.');
+  process.exit(1);
+}
 
 async function seed() {
   console.log('Connecting to Neon PostgreSQL...');

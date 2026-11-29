@@ -54,19 +54,19 @@ npx vercel
 - Aceptar las opciones por defecto (`Next.js`).
 - En la configuración de variables de entorno en Vercel, agregar:
   ```env
-  DATABASE_URL=postgresql://neondb_owner:npg_U6WiflQ9pScT@ep-broad-sky-bdzx1xjy-pooler.c-8.us-east-2.aws.neon.tech/neondb?sslmode=require
+  DATABASE_URL=postgresql://neondb_owner:TU_PASSWORD_AQUI@ep-broad-sky-bdzx1xjy-pooler.c-8.us-east-2.aws.neon.tech/neondb?sslmode=require
   ```
 
 ### Opción 2: Despliegue desde GitHub
 1. Crear un repositorio en GitHub y subir los cambios:
    ```bash
-   git remote add origin https://github.com/TU_USUARIO/cmensuales-tqqq-sqqq.git
+   git remote add origin https://github.com/aparties/estratey.git
    git branch -M main
    git push -u origin main
    ```
 2. Ir a [vercel.com](https://vercel.com) -> **Add New Project** -> Importar el repositorio.
 3. En la sección **Environment Variables**, definir:
-   - `DATABASE_URL`: `postgresql://neondb_owner:npg_U6WiflQ9pScT@ep-broad-sky-bdzx1xjy-pooler.c-8.us-east-2.aws.neon.tech/neondb?sslmode=require`
+   - `DATABASE_URL`: `postgresql://neondb_owner:TU_PASSWORD_AQUI@ep-broad-sky-bdzx1xjy-pooler.c-8.us-east-2.aws.neon.tech/neondb?sslmode=require`
 4. Clic en **Deploy**.
 
 ---
