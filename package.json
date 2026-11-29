@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "seed": "node scripts/seed_neon.js"
+    "seed": "node scripts/seed_neon.js",
+    "update-data": "node scripts/update_data.js"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4",
