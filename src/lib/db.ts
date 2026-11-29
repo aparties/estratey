@@ -6,7 +6,7 @@ const connectionString = process.env.DATABASE_URL;
 
 let pool: Pool | null = null;
 
-function getPool(): Pool | null {
+export function getPool(): Pool | null {
   if (!connectionString) {
     return null;
   }

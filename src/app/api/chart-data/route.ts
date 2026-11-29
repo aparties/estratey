@@ -1,12 +1,23 @@
 import { NextResponse } from 'next/server';
-import qqqBars from '@/data/qqq_bars.json';
 import { getTrades } from '@/lib/db';
+import { syncDailyMarketData, getMergedChartBars } from '@/lib/sync';
 
 export async function GET() {
-  const trades = await getTrades();
+  // Sincronización automática diaria: si hoy no se ha sincronizado, actualiza las velas en Neon
+  try {
+    await syncDailyMarketData(false);
+  } catch (e) {
+    console.warn('[Sync Chart Warning]:', (e as Error).message);
+  }
+
+  const [trades, bars] = await Promise.all([
+    getTrades(),
+    getMergedChartBars()
+  ]);
+
   return NextResponse.json({
     success: true,
-    bars: qqqBars,
+    bars,
     trades: trades.map(t => ({
       id: t.id,
       year: t.year,
