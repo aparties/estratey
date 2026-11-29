@@ -1215,14 +1215,14 @@ export default function DashboardPage() {
                   <div className="flex items-center gap-2">
                     <Target className="w-4 h-4 text-emerald-400" />
                     <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
-                      Checklist de Decisión de Entrada (Hyenuk Chu)
+                      Checklist de Decisión de Entrada — Metodología Hyenuk Chu (STA)
                     </span>
                   </div>
                   <h3 className="text-xl font-bold text-white">
-                    ¿Comprar TQQQ (Bull 3x) o SQQQ (Bear 3x) en la Ventana de 8 Días?
+                    ¿Comprar SQQQ (Bear 3x / Put) o TQQQ (Bull 3x / Call) a 8 Días del Vencimiento?
                   </h3>
                   <p className="text-xs text-slate-300">
-                    Evalúa las 5 condiciones técnicas del Nasdaq (QQQ) a 8 sesiones del vencimiento para determinar el activo a operar
+                    Evalúa los 5 criterios técnicos expuestos en el video a 7-8 sesiones del tercer viernes mensual para validar el activo
                   </p>
                 </div>
 
@@ -1243,7 +1243,7 @@ export default function DashboardPage() {
                       }`}>
                       {checklistEvaluation.recommended === 'SQQQ' && 'SEÑAL: COMPRAR SQQQ (3x Short)'}
                       {checklistEvaluation.recommended === 'TQQQ' && 'SEÑAL: COMPRAR TQQQ (3x Bull)'}
-                      {checklistEvaluation.recommended === 'NEUTRAL' && 'SEÑAL NEUTRAL (Esperar)'}
+                      {checklistEvaluation.recommended === 'NEUTRAL' && 'SEÑAL NEUTRAL (Esperar confirmación)'}
                     </span>
                     <span className="text-[11px] text-slate-300 font-mono">
                       Confianza: {checklistEvaluation.confidence}% ({checklistEvaluation.recommended === 'SQQQ' ? checklistEvaluation.sqqqScore : checklistEvaluation.tqqqScore}/5 Criterios)
@@ -1264,15 +1264,26 @@ export default function DashboardPage() {
                 </div>
               </div>
 
+              {/* Informative alert box explaining connection with the video */}
+              <div className="p-3.5 rounded-xl bg-blue-950/30 border border-blue-500/30 text-xs text-blue-200 flex items-start gap-3">
+                <Info className="w-5 h-5 text-blue-400 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <span className="font-bold text-white block">Correspondencia exacta con el video &quot;Especulación 8 días de Vencimientos Mensuales&quot;:</span>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    Hyenuk Chu explica que esta anomalía ocurre exactamente <strong>7 a 8 días hábiles antes del 3er viernes</strong> de cada mes (miércoles o jueves previo). En el video, él especula con contratos de opciones (comprando PUTs ante sobreextensión alcista o CALLs ante sobreventa). En este dashboard, aplicamos dicha anomalía a los ETFs apalancados <strong>SQQQ (equivalente al PUT)</strong> y <strong>TQQQ (equivalente al CALL)</strong>, utilizando las herramientas visuales que Hyenuk muestra: sobreextensión, figuras chartistas (banderines/ángulos de 90°), nubes de Ichimoku, promedios y velas de giro.
+                  </p>
+                </div>
+              </div>
+
               {/* 5 Interactive Criteria Cards */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3.5">
                 {/* Check 1 */}
                 <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-white">1. Tendencia 5-8 Días</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">QQQ</span>
+                    <span className="text-[11px] font-bold text-white">1. Ventana Temporal</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">Día -8 OPEX</span>
                   </div>
-                  <p className="text-[11px] text-slate-400">¿Cómo llegó el mercado a los 8 días antes del 3er viernes?</p>
+                  <p className="text-[11px] text-slate-400">¿Cómo llegó el Nasdaq 7-8 días antes del 3er viernes?</p>
                   <div className="space-y-1.5 text-xs">
                     <button
                       onClick={() => setCheckMomentum('sqqq')}
@@ -1281,7 +1292,7 @@ export default function DashboardPage() {
                           : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
                         }`}
                     >
-                      ▲ Subida Fuerte (+1.5% a +5%) <span className="block text-[9px] text-rose-400">→ SQQQ</span>
+                      ▲ Muy subido (+1.5% a +5%) <span className="block text-[9px] text-rose-400">→ Giro a la baja (SQQQ)</span>
                     </button>
                     <button
                       onClick={() => setCheckMomentum('tqqq')}
@@ -1290,7 +1301,7 @@ export default function DashboardPage() {
                           : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
                         }`}
                     >
-                      ▼ Caída / Corrección (-1.5% a -5%) <span className="block text-[9px] text-emerald-400">→ TQQQ</span>
+                      ▼ Muy caído (-1.5% a -5%) <span className="block text-[9px] text-emerald-400">→ Giro al alza (TQQQ)</span>
                     </button>
                     <button
                       onClick={() => setCheckMomentum('neutral')}
@@ -1307,10 +1318,10 @@ export default function DashboardPage() {
                 {/* Check 2 */}
                 <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-white">2. Medias Móviles</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">EMA 8/21</span>
+                    <span className="text-[11px] font-bold text-white">2. Sobreextensión</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">Promedios EMA</span>
                   </div>
-                  <p className="text-[11px] text-slate-400">Posición respecto a la EMA 8 y EMA 21 en velas diarias</p>
+                  <p className="text-[11px] text-slate-400">&quot;No hay que ser mago para ver que está extendido&quot;</p>
                   <div className="space-y-1.5 text-xs">
                     <button
                       onClick={() => setCheckEMA('sqqq')}
@@ -1319,7 +1330,7 @@ export default function DashboardPage() {
                           : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
                         }`}
                     >
-                      ▲ Muy alejado sobre EMA 8/21 <span className="block text-[9px] text-rose-400">→ SQQQ</span>
+                      ▲ Estirado sobre EMA 8/21 <span className="block text-[9px] text-rose-400">→ Retorno a media (SQQQ)</span>
                     </button>
                     <button
                       onClick={() => setCheckEMA('tqqq')}
@@ -1328,7 +1339,7 @@ export default function DashboardPage() {
                           : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
                         }`}
                     >
-                      ▼ Bajo EMA 8 testeando soporte <span className="block text-[9px] text-emerald-400">→ TQQQ</span>
+                      ▼ Estirado bajo EMA 8/21 <span className="block text-[9px] text-emerald-400">→ Rebote a media (TQQQ)</span>
                     </button>
                     <button
                       onClick={() => setCheckEMA('neutral')}
@@ -1345,10 +1356,10 @@ export default function DashboardPage() {
                 {/* Check 3 */}
                 <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-white">3. Soporte / Resistencia</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">Nivel Clave</span>
+                    <span className="text-[11px] font-bold text-white">3. Patrón Chartista</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">S/R &amp; Banderín</span>
                   </div>
-                  <p className="text-[11px] text-slate-400">¿En qué zona de precios cotiza QQQ el día -8?</p>
+                  <p className="text-[11px] text-slate-400">Banderín ascendente / retroceso 90° o soporte/resistencia</p>
                   <div className="space-y-1.5 text-xs">
                     <button
                       onClick={() => setCheckLevels('sqqq')}
@@ -1357,7 +1368,7 @@ export default function DashboardPage() {
                           : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
                         }`}
                     >
-                      ▲ Testeando Techo / Resistencia <span className="block text-[9px] text-rose-400">→ SQQQ</span>
+                      ▲ Banderín alcista / En techo <span className="block text-[9px] text-rose-400">→ Caída 90° (SQQQ)</span>
                     </button>
                     <button
                       onClick={() => setCheckLevels('tqqq')}
@@ -1366,7 +1377,7 @@ export default function DashboardPage() {
                           : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
                         }`}
                     >
-                      ▼ Testeando Suelo / Soporte Mayor <span className="block text-[9px] text-emerald-400">→ TQQQ</span>
+                      ▼ Cuña bajista / En suelo <span className="block text-[9px] text-emerald-400">→ Rebote a soporte (TQQQ)</span>
                     </button>
                     <button
                       onClick={() => setCheckLevels('neutral')}
@@ -1375,7 +1386,7 @@ export default function DashboardPage() {
                           : 'text-slate-500 hover:text-slate-300'
                         }`}
                     >
-                      ═ En medio de canal
+                      ═ Sin nivel clave claro
                     </button>
                   </div>
                 </div>
@@ -1383,10 +1394,10 @@ export default function DashboardPage() {
                 {/* Check 4 */}
                 <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-white">4. Oscilador RSI</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">RSI 14</span>
+                    <span className="text-[11px] font-bold text-white">4. Ichimoku &amp; Oscilador</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">Nube / RSI</span>
                   </div>
-                  <p className="text-[11px] text-slate-400">Nivel de sobrecompra o sobreventa relativa</p>
+                  <p className="text-[11px] text-slate-400">Cruce de nube Ichimoku y nivel de oscilador</p>
                   <div className="space-y-1.5 text-xs">
                     <button
                       onClick={() => setCheckRSI('sqqq')}
@@ -1395,7 +1406,7 @@ export default function DashboardPage() {
                           : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
                         }`}
                     >
-                      ▲ RSI &gt; 60 - 70 (Sobrecompra) <span className="block text-[9px] text-rose-400">→ SQQQ</span>
+                      ▲ Rechazo en nube &amp; RSI &gt; 60 <span className="block text-[9px] text-rose-400">→ SQQQ</span>
                     </button>
                     <button
                       onClick={() => setCheckRSI('tqqq')}
@@ -1404,7 +1415,7 @@ export default function DashboardPage() {
                           : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
                         }`}
                     >
-                      ▼ RSI &lt; 35 - 45 (Sobreventa) <span className="block text-[9px] text-emerald-400">→ TQQQ</span>
+                      ▼ Rebote en nube &amp; RSI &lt; 40 <span className="block text-[9px] text-emerald-400">→ TQQQ</span>
                     </button>
                     <button
                       onClick={() => setCheckRSI('neutral')}
@@ -1413,7 +1424,7 @@ export default function DashboardPage() {
                           : 'text-slate-500 hover:text-slate-300'
                         }`}
                     >
-                      ═ RSI Neutro (45 - 55)
+                      ═ Dentro de la nube / Neutro
                     </button>
                   </div>
                 </div>
@@ -1421,10 +1432,10 @@ export default function DashboardPage() {
                 {/* Check 5 */}
                 <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-white">5. Vela de Giro (Día -8)</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">Patrón</span>
+                    <span className="text-[11px] font-bold text-white">5. Vela de Giro</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">Confirmación</span>
                   </div>
-                  <p className="text-[11px] text-slate-400">Formación de vela en la sesión de entrada</p>
+                  <p className="text-[11px] text-slate-400">&quot;Esperar la confirmación si está rebotando&quot;</p>
                   <div className="space-y-1.5 text-xs">
                     <button
                       onClick={() => setCheckCandle('sqqq')}
@@ -1433,7 +1444,7 @@ export default function DashboardPage() {
                           : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
                         }`}
                     >
-                      ▲ Rechazo / Martillo invertido <span className="block text-[9px] text-rose-400">→ SQQQ</span>
+                      ▲ Vela roja de freno / Rechazo <span className="block text-[9px] text-rose-400">→ Confirmar SQQQ</span>
                     </button>
                     <button
                       onClick={() => setCheckCandle('tqqq')}
@@ -1442,7 +1453,7 @@ export default function DashboardPage() {
                           : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
                         }`}
                     >
-                      ▼ Rebote martillo / Envolvente verde <span className="block text-[9px] text-emerald-400">→ TQQQ</span>
+                      ▼ Vela verde martillo / Rebote <span className="block text-[9px] text-emerald-400">→ Confirmar TQQQ</span>
                     </button>
                     <button
                       onClick={() => setCheckCandle('neutral')}
@@ -1451,7 +1462,7 @@ export default function DashboardPage() {
                           : 'text-slate-500 hover:text-slate-300'
                         }`}
                     >
-                      ═ Sin patrón claro
+                      ═ Sin confirmación clara
                     </button>
                   </div>
                 </div>
@@ -1462,28 +1473,28 @@ export default function DashboardPage() {
                 <div className="p-4 rounded-xl bg-rose-950/20 border border-rose-500/30 space-y-2 text-xs">
                   <div className="flex items-center gap-2 text-rose-400 font-bold">
                     <ArrowDownRight className="w-4 h-4" />
-                    <span>¿Cuándo se entra con SQQQ (3x Short)?</span>
+                    <span>¿Cuándo se entra con SQQQ (Equivalente al PUT del video)?</span>
                   </div>
                   <ul className="text-slate-300 space-y-1 text-[11px] list-disc list-inside">
-                    <li>QQQ subió con fuerza en los 5 a 8 días previos hacia el 3er viernes.</li>
-                    <li>El precio cotiza muy extendido por encima de la EMA 8 y EMA 21.</li>
-                    <li>Se aproxima o toca una resistencia mayor o máximos del mes anterior.</li>
-                    <li>RSI diario se ubica en zona de sobrecompra (&gt; 60 - 65).</li>
-                    <li>Aparece vela de cansancio, doji o mecha superior en la ventana del día -8.</li>
+                    <li>Faltan 7 u 8 días hábiles para el tercer viernes (miércoles o jueves).</li>
+                    <li>El mercado (QQQ / SPY) viene subiendo fuertemente en las últimas 5 a 8 sesiones.</li>
+                    <li>Está &quot;muy sobreextendido&quot; por encima de sus promedios móviles diarios.</li>
+                    <li>Llega a resistencia, techo de canal o figura de banderín ascendente buscando corrección a 90°.</li>
+                    <li>Cruza o testea resistencia en nubes de Ichimoku y da señal de freno en velas intradía.</li>
                   </ul>
                 </div>
 
                 <div className="p-4 rounded-xl bg-emerald-950/20 border border-emerald-500/30 space-y-2 text-xs">
                   <div className="flex items-center gap-2 text-emerald-400 font-bold">
                     <ArrowUpRight className="w-4 h-4" />
-                    <span>¿Cuándo se entra con TQQQ (3x Bull)?</span>
+                    <span>¿Cuándo se entra con TQQQ (Equivalente al CALL del video)?</span>
                   </div>
                   <ul className="text-slate-300 space-y-1 text-[11px] list-disc list-inside">
-                    <li>QQQ experimentó retroceso o corrección bajista en los días previos.</li>
-                    <li>El precio cotiza por debajo de la EMA 8 buscando soporte dinámico.</li>
-                    <li>Llega a suelo mensual, línea de tendencia alcista o media de 50/200 sesiones.</li>
-                    <li>RSI diario se ubica en zona de sobreventa o rebote (&lt; 35 - 45).</li>
-                    <li>Aparece vela martillo, absorción compradora con mecha inferior en día -8.</li>
+                    <li>Faltan 7 u 8 días hábiles para el tercer viernes del mes.</li>
+                    <li>El mercado viene cayendo en retroceso o corrección bajista previa.</li>
+                    <li>Cotiza sobreextendido por debajo de sus promedios móviles buscando soporte.</li>
+                    <li>Llega a una zona de suelo clave o soporte mayor institucional.</li>
+                    <li>Presenta soporte en nube de Ichimoku y vela martillo/rebote de confirmación.</li>
                   </ul>
                 </div>
               </div>
