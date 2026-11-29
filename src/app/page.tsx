@@ -32,7 +32,10 @@ import {
   Target,
   Crosshair,
   Filter,
-  X
+  X,
+  Octagon,
+  Eye,
+  Crosshair as CrosshairIcon
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -47,14 +50,23 @@ import {
   Cell,
   ComposedChart,
   Line,
-  Legend
+  Legend,
+  ReferenceLine,
+  ReferenceArea
 } from 'recharts';
 import initialTradesData from '../../scratch/backtest_result.json';
+import qqqBarsData from '@/data/qqq_bars.json';
 import { StrategyTrade, StrategyMetrics, UpcomingSignal } from '@/lib/types';
 
 export default function DashboardPage() {
   // Navigation tabs
-  const [activeTab, setActiveTab] = useState<'simulator' | 'signal' | 'gauss' | 'yearly' | 'seasonality' | 'regimes' | 'trades'>('simulator');
+  const [activeTab, setActiveTab] = useState<'simulator' | 'signal' | 'chart' | 'gauss' | 'yearly' | 'seasonality' | 'regimes' | 'trades'>('chart');
+
+  // Chart TradingView filters state
+  const [chartYearFilter, setChartYearFilter] = useState<string>('2025-2026');
+  const [chartOutcomeFilter, setChartOutcomeFilter] = useState<'all' | 'target' | 'stop' | 'opex'>('all');
+  const [chartAssetFilter, setChartAssetFilter] = useState<'all' | 'TQQQ' | 'SQQQ'>('all');
+  const [selectedChartTradeId, setSelectedChartTradeId] = useState<number | null>(null);
 
   // Simulator parameters
   const [initialCapital, setInitialCapital] = useState<number>(10000);
@@ -361,6 +373,100 @@ export default function DashboardPage() {
     return { sqqqScore, tqqqScore, recommended, confidence };
   }, [checkMomentum, checkEMA, checkLevels, checkRSI, checkCandle]);
 
+  // TradingView Style Chart Data computation
+  const { chartTimelineData, chartFilteredTrades, chartStats } = useMemo(() => {
+    // 1. Filter trades based on outcome & asset & year
+    const tradesInScope = simulation.trades.filter(t => {
+      // Asset filter
+      if (chartAssetFilter !== 'all' && t.asset !== chartAssetFilter) return false;
+
+      // Outcome filter
+      const isTarget = t.exitReason.toLowerCase().includes('take profit') || t.exitReason.toLowerCase().includes('target') || t.returnPct >= 20;
+      const isStop = t.exitReason.toLowerCase().includes('stop');
+      const isOpex = t.exitReason.toLowerCase().includes('vencimiento') || t.exitReason.toLowerCase().includes('opex');
+
+      if (chartOutcomeFilter === 'target' && !isTarget) return false;
+      if (chartOutcomeFilter === 'stop' && !isStop) return false;
+      if (chartOutcomeFilter === 'opex' && !isOpex) return false;
+
+      // Year filter
+      if (chartYearFilter === '2025-2026') {
+        if (t.year < 2025) return false;
+      } else if (chartYearFilter !== 'all') {
+        if (t.year.toString() !== chartYearFilter) return false;
+      }
+
+      return true;
+    });
+
+    // 2. Maps for quick lookup by date
+    const entryMap = new Map<string, StrategyTrade>();
+    const exitMap = new Map<string, StrategyTrade>();
+    tradesInScope.forEach(t => {
+      entryMap.set(t.entryDate, t);
+      exitMap.set(t.exitDate, t);
+    });
+
+    // 3. Filter bars
+    let bars = qqqBarsData;
+    if (chartYearFilter === '2025-2026') {
+      bars = bars.filter(b => b.date >= '2025-01-01');
+    } else if (chartYearFilter !== 'all') {
+      bars = bars.filter(b => b.date.startsWith(chartYearFilter));
+    }
+
+    // 4. Build timeline data
+    const timeline = bars.map(b => {
+      const entryTrade = entryMap.get(b.date);
+      const exitTrade = exitMap.get(b.date);
+      const isTarget = exitTrade ? (exitTrade.exitReason.toLowerCase().includes('take profit') || exitTrade.returnPct >= 20) : false;
+      const isStop = exitTrade ? exitTrade.exitReason.toLowerCase().includes('stop') : false;
+      const isOpex = exitTrade ? (!isTarget && !isStop) : false;
+      const exitType = isTarget ? 'target' : isStop ? 'stop' : (isOpex ? 'opex' : undefined);
+
+      return {
+        date: b.date,
+        close: b.close,
+        entryTrade,
+        entryPrice: entryTrade ? entryTrade.qqqEntryPrice : undefined,
+        exitTrade,
+        exitPrice: exitTrade ? exitTrade.qqqExitPrice : undefined,
+        exitType,
+        tradeReturn: exitTrade ? exitTrade.returnPct : undefined,
+        tradePnl: exitTrade ? exitTrade.pnl : undefined,
+      };
+    });
+
+    // 5. Calculate summary stats for the filtered period
+    const totalTrades = tradesInScope.length;
+    const targetCount = tradesInScope.filter(t => t.exitReason.toLowerCase().includes('take profit') || t.returnPct >= 20).length;
+    const stopCount = tradesInScope.filter(t => t.exitReason.toLowerCase().includes('stop')).length;
+    const opexCount = totalTrades - targetCount - stopCount;
+    const wins = tradesInScope.filter(t => t.returnPct > 0).length;
+    const totalPnl = tradesInScope.reduce((sum, t) => sum + t.pnl, 0);
+
+    return {
+      chartTimelineData: timeline,
+      chartFilteredTrades: tradesInScope,
+      chartStats: {
+        totalTrades,
+        targetCount,
+        stopCount,
+        opexCount,
+        targetPct: totalTrades > 0 ? ((targetCount / totalTrades) * 100).toFixed(1) : '0',
+        stopPct: totalTrades > 0 ? ((stopCount / totalTrades) * 100).toFixed(1) : '0',
+        opexPct: totalTrades > 0 ? ((opexCount / totalTrades) * 100).toFixed(1) : '0',
+        winRate: totalTrades > 0 ? ((wins / totalTrades) * 100).toFixed(1) : '0',
+        totalPnl,
+      }
+    };
+  }, [simulation.trades, chartYearFilter, chartOutcomeFilter, chartAssetFilter]);
+
+  const selectedChartTrade = useMemo(() => {
+    if (!selectedChartTradeId) return null;
+    return simulation.trades.find(t => t.id === selectedChartTradeId) || null;
+  }, [simulation.trades, selectedChartTradeId]);
+
   // 3. Yearly Performance Breakdown Calculation
   const yearlyStats = useMemo(() => {
     const map = new Map<number, {
@@ -581,6 +687,110 @@ export default function DashboardPage() {
     return Array.from(ySet).sort();
   }, [rawTrades]);
 
+  // Custom Dot renderer for TradingView style chart
+  const renderCustomChartDot = (props: any) => {
+    const { cx, cy, payload } = props;
+    if (!cx || !cy || !payload) return null;
+
+    // 1. Entry Marker (Blue / Rose Triangle like TradingView "Long +1")
+    if (payload.entryTrade) {
+      const isTqqq = payload.entryTrade.asset === 'TQQQ';
+      const color = isTqqq ? '#38bdf8' : '#fb7185';
+      const isSelected = selectedChartTradeId === payload.entryTrade.id;
+      return (
+        <g
+          key={`entry-${payload.date}`}
+          transform={`translate(${cx},${cy})`}
+          className="cursor-pointer"
+          onClick={() => setSelectedChartTradeId(payload.entryTrade.id)}
+        >
+          <circle r={isSelected ? 6 : 4} fill={color} stroke="#0f172a" strokeWidth="1.5" />
+          <path d="M 0 -7 L -5 -16 L 5 -16 Z" fill={color} stroke="#0f172a" strokeWidth="1" />
+          <text y="-20" textAnchor="middle" fill={color} fontSize="8" fontWeight="bold" fontFamily="monospace">
+            {payload.entryTrade.asset}
+          </text>
+        </g>
+      );
+    }
+
+    // 2. Exit Marker (Target, Stop, Opex)
+    if (payload.exitTrade) {
+      const isTarget = payload.exitType === 'target';
+      const isStop = payload.exitType === 'stop';
+      const color = isTarget ? '#10b981' : isStop ? '#f43f5e' : '#a855f7';
+      const isSelected = selectedChartTradeId === payload.exitTrade.id;
+      const textLabel = isTarget ? '🎯TP' : isStop ? '🛑SL' : '⏰OPEX';
+
+      return (
+        <g
+          key={`exit-${payload.date}`}
+          transform={`translate(${cx},${cy})`}
+          className="cursor-pointer"
+          onClick={() => setSelectedChartTradeId(payload.exitTrade.id)}
+        >
+          <circle r={isSelected ? 6 : 4} fill={color} stroke="#0f172a" strokeWidth="1.5" />
+          <path d="M 0 7 L -5 16 L 5 16 Z" fill={color} stroke="#0f172a" strokeWidth="1" />
+          <text y="26" textAnchor="middle" fill={color} fontSize="8" fontWeight="bold" fontFamily="monospace">
+            {textLabel}
+          </text>
+        </g>
+      );
+    }
+
+    return null;
+  };
+
+  // Custom Tooltip for TradingView chart
+  const renderChartTooltip = ({ active, payload }: any) => {
+    if (active && payload && payload.length) {
+      const data = payload[0].payload;
+      return (
+        <div className="rounded-xl border border-slate-700 bg-slate-900/95 p-3.5 shadow-2xl backdrop-blur-md text-xs space-y-2 min-w-[240px]">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
+            <span className="font-mono text-slate-400 font-bold">{data.date}</span>
+            <span className="font-mono font-black text-white text-sm">${data.close?.toFixed(2)} QQQ</span>
+          </div>
+
+          {data.entryTrade && (
+            <div className="p-2 rounded-lg bg-sky-950/60 border border-sky-500/40 text-[11px] space-y-1">
+              <div className="flex items-center justify-between text-sky-400 font-bold">
+                <span>🔵 ENTRADA: {data.entryTrade.asset}</span>
+                <span>${data.entryTrade.qqqEntryPrice?.toFixed(2)}</span>
+              </div>
+              <p className="text-slate-300 text-[10px]">
+                {data.entryTrade.monthName} — Precio ETF: ${data.entryTrade.entryPrice?.toFixed(2)}
+              </p>
+            </div>
+          )}
+
+          {data.exitTrade && (
+            <div className={`p-2 rounded-lg border text-[11px] space-y-1 ${
+              data.exitType === 'target' 
+                ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300' 
+                : data.exitType === 'stop' 
+                  ? 'bg-rose-950/60 border-rose-500/40 text-rose-300' 
+                  : 'bg-purple-950/60 border-purple-500/40 text-purple-300'
+            }`}>
+              <div className="flex items-center justify-between font-bold">
+                <span>
+                  {data.exitType === 'target' && '🎯 SALIDA POR TARGET (+25%)'}
+                  {data.exitType === 'stop' && '🛑 SALIDA POR STOP LOSS (-10%)'}
+                  {data.exitType === 'opex' && '⏰ CIERRE POR OPEX (Vencimiento)'}
+                </span>
+                <span className="text-xs font-mono">{data.tradeReturn > 0 ? '+' : ''}{data.tradeReturn}%</span>
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-slate-300">
+                <span>QQQ: ${data.exitTrade.qqqExitPrice?.toFixed(2)}</span>
+                <span className="font-bold text-white">${data.tradePnl > 0 ? '+' : ''}${data.tradePnl?.toLocaleString()} USD</span>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+    return null;
+  };
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       {/* Top Navigation Bar */}
@@ -652,6 +862,18 @@ export default function DashboardPage() {
             <Target className="w-4 h-4 text-emerald-400" />
             <span className="font-bold text-white">🎯 Próxima Entrada (Parámetros)</span>
             <span className="px-1.5 py-0.2 rounded-md bg-emerald-500/20 text-[10px] font-mono text-emerald-300 animate-pulse">Dic 2026</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('chart')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${activeTab === 'chart'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
+                : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+              }`}
+          >
+            <Activity className="w-4 h-4" />
+            <span className="font-bold">Gráfico Entradas &amp; Salidas (TradingView)</span>
+            <span className="px-1.5 py-0.2 rounded-md bg-sky-500/20 text-[10px] font-mono text-sky-300">Target &amp; Stop</span>
           </button>
 
           <button
@@ -1655,6 +1877,434 @@ export default function DashboardPage() {
         )}
 
         {/* TAB 3: GAUSSIAN DISTRIBUTION (CAMPANA DE GAUSS) */}
+        {activeTab === 'chart' && (
+          <div className="space-y-6">
+
+            {/* Header & Controls Panel */}
+            <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-5 shadow-xl">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Activity className="w-5 h-5 text-sky-400" />
+                    <span className="text-xs font-bold text-sky-400 uppercase tracking-wider">
+                      Gráfico Técnico Estilo TradingView (Nasdaq QQQ)
+                    </span>
+                  </div>
+                  <h3 className="text-xl font-black text-white">
+                    Histórico de Entradas, Salidas, Target (TP) y Stop Loss (SL)
+                  </h3>
+                  <p className="text-xs text-slate-300">
+                    Visualiza las operaciones ejecutadas a 8 días del vencimiento mensual sobre la cotización diaria de QQQ, identificando si la salida fue por Target (+25%), Stop Loss (-10%) o Vencimiento OPEX.
+                  </p>
+                </div>
+
+                {/* Legend badges */}
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-950/60 border border-sky-500/40 text-sky-300 font-bold">
+                    <span>▲</span> Entrada TQQQ/SQQQ
+                  </span>
+                  <span className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-bold">
+                    <span>🎯</span> Target (+25%)
+                  </span>
+                  <span className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-950/60 border border-rose-500/40 text-rose-300 font-bold">
+                    <span>🛑</span> Stop Loss (-10%)
+                  </span>
+                  <span className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-950/60 border border-purple-500/40 text-purple-300 font-bold">
+                    <span>⏰</span> Cierre OPEX
+                  </span>
+                </div>
+              </div>
+
+              {/* Filters Toolbar */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                {/* Year / Period Filter */}
+                <div className="space-y-1.5">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Rango de Años:</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { id: '2025-2026', label: '2025-2026 (Reciente)' },
+                      { id: 'all', label: 'Todo (2020-2026)' },
+                      { id: '2024', label: '2024' },
+                      { id: '2023', label: '2023' },
+                      { id: '2022', label: '2022 (Bajista)' },
+                      { id: '2021', label: '2021' },
+                      { id: '2020', label: '2020' },
+                    ].map(btn => (
+                      <button
+                        key={btn.id}
+                        onClick={() => {
+                          setChartYearFilter(btn.id);
+                          setSelectedChartTradeId(null);
+                        }}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                          chartYearFilter === btn.id
+                            ? 'bg-sky-500 text-slate-950 font-bold shadow-md shadow-sky-500/20'
+                            : 'bg-slate-950 border border-slate-800 text-slate-300 hover:border-slate-700'
+                        }`}
+                      >
+                        {btn.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Outcome Filter */}
+                <div className="space-y-1.5">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Tipo de Salida (Target / Stop):</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { id: 'all', label: 'Todos' },
+                      { id: 'target', label: '🎯 Target (+25%)' },
+                      { id: 'stop', label: '🛑 Stop Loss (-10%)' },
+                      { id: 'opex', label: '⏰ Cierre OPEX' },
+                    ].map(btn => (
+                      <button
+                        key={btn.id}
+                        onClick={() => {
+                          setChartOutcomeFilter(btn.id as any);
+                          setSelectedChartTradeId(null);
+                        }}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                          chartOutcomeFilter === btn.id
+                            ? 'bg-emerald-500 text-slate-950 font-bold shadow-md shadow-emerald-500/20'
+                            : 'bg-slate-950 border border-slate-800 text-slate-300 hover:border-slate-700'
+                        }`}
+                      >
+                        {btn.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Asset Filter */}
+                <div className="space-y-1.5">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Activo Operado:</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { id: 'all', label: 'Ambos (TQQQ & SQQQ)' },
+                      { id: 'TQQQ', label: 'TQQQ (Alcista)' },
+                      { id: 'SQQQ', label: 'SQQQ (Bajista)' },
+                    ].map(btn => (
+                      <button
+                        key={btn.id}
+                        onClick={() => {
+                          setChartAssetFilter(btn.id as any);
+                          setSelectedChartTradeId(null);
+                        }}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                          chartAssetFilter === btn.id
+                            ? 'bg-amber-500 text-slate-950 font-bold shadow-md shadow-amber-500/20'
+                            : 'bg-slate-950 border border-slate-800 text-slate-300 hover:border-slate-700'
+                        }`}
+                      >
+                        {btn.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Stats Ribbon for the filtered chart range */}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2">
+                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                  <span className="text-[10px] text-slate-400 uppercase font-semibold block">Trades en Gráfico</span>
+                  <span className="text-xl font-black text-white">{chartStats.totalTrades}</span>
+                  <span className="text-[10px] text-slate-400 block">Operaciones</span>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-950 border border-emerald-500/30">
+                  <span className="text-[10px] text-emerald-400 uppercase font-semibold block flex items-center gap-1">
+                    <span>🎯</span> Targets (+25%)
+                  </span>
+                  <span className="text-xl font-black text-emerald-400">{chartStats.targetCount}</span>
+                  <span className="text-[10px] text-slate-400 block">{chartStats.targetPct}% del período</span>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-950 border border-rose-500/30">
+                  <span className="text-[10px] text-rose-400 uppercase font-semibold block flex items-center gap-1">
+                    <span>🛑</span> Stops (-10%)
+                  </span>
+                  <span className="text-xl font-black text-rose-400">{chartStats.stopCount}</span>
+                  <span className="text-[10px] text-slate-400 block">{chartStats.stopPct}% del período</span>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-950 border border-purple-500/30">
+                  <span className="text-[10px] text-purple-400 uppercase font-semibold block flex items-center gap-1">
+                    <span>⏰</span> Cierres OPEX
+                  </span>
+                  <span className="text-xl font-black text-purple-400">{chartStats.opexCount}</span>
+                  <span className="text-[10px] text-slate-400 block">{chartStats.opexPct}% del período</span>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-950 border border-sky-500/30">
+                  <span className="text-[10px] text-sky-400 uppercase font-semibold block">PnL en Período</span>
+                  <span className={`text-xl font-black ${chartStats.totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    {chartStats.totalPnl >= 0 ? '+' : ''}${chartStats.totalPnl.toLocaleString()}
+                  </span>
+                  <span className="text-[10px] text-slate-400 block">Cap: ${initialCapital.toLocaleString()}</span>
+                </div>
+              </div>
+            </section>
+
+            {/* Selected Trade Focus Card (if a trade is clicked) */}
+            {selectedChartTrade && (
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-sky-950/70 via-slate-900 to-slate-900 border border-sky-500/50 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-2xl">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-sky-400 shrink-0">
+                    <CrosshairIcon className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-white text-base">Operación #{selectedChartTrade.id}: {selectedChartTrade.monthName}</span>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        selectedChartTrade.asset === 'TQQQ' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'
+                      }`}>
+                        {selectedChartTrade.asset}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        selectedChartTrade.exitReason.includes('Take Profit') || selectedChartTrade.returnPct >= 20
+                          ? 'bg-emerald-500/20 border border-emerald-500 text-emerald-300'
+                          : selectedChartTrade.exitReason.includes('Stop')
+                            ? 'bg-rose-500/20 border border-rose-500 text-rose-300'
+                            : 'bg-purple-500/20 border border-purple-500 text-purple-300'
+                      }`}>
+                        {selectedChartTrade.exitReason}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
+                      <span>🔵 Entrada: <strong>{selectedChartTrade.entryDate}</strong> a ${selectedChartTrade.qqqEntryPrice.toFixed(2)} QQQ</span>
+                      <span>➜ Salida: <strong>{selectedChartTrade.exitDate}</strong> a ${selectedChartTrade.qqqExitPrice.toFixed(2)} QQQ</span>
+                      <span className={`font-bold ${selectedChartTrade.returnPct > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        Retorno: {selectedChartTrade.returnPct > 0 ? '+' : ''}{selectedChartTrade.returnPct}% ({selectedChartTrade.pnl > 0 ? '+' : ''}${selectedChartTrade.pnl.toLocaleString()} USD)
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => setSelectedChartTradeId(null)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold whitespace-nowrap"
+                >
+                  Deseleccionar / Ver Todo
+                </button>
+              </div>
+            )}
+
+            {/* TradingView Price Chart with Trade Annotations */}
+            <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-base font-bold text-white flex items-center gap-2">
+                    <TrendingUp className="w-4 h-4 text-sky-400" />
+                    QQQ Price Action con Entradas (▲) y Salidas (🎯 Target / 🛑 Stop / ⏰ OPEX)
+                  </h4>
+                  <p className="text-xs text-slate-400">
+                    Haz clic en cualquier flecha o marcador para aislar la operación en el gráfico
+                  </p>
+                </div>
+                <span className="text-[11px] font-mono text-slate-400">
+                  {chartTimelineData.length} velas diarias graficadas
+                </span>
+              </div>
+
+              <div className="h-[520px] w-full bg-slate-950/80 rounded-xl p-3 border border-slate-800/80">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={chartTimelineData} margin={{ top: 35, right: 25, left: 10, bottom: 25 }}>
+                    <defs>
+                      <linearGradient id="qqqAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#0ea5e9" stopOpacity={0.25} />
+                        <stop offset="100%" stopColor="#0ea5e9" stopOpacity={0.0} />
+                      </linearGradient>
+                    </defs>
+
+                    <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" vertical={false} />
+
+                    <XAxis
+                      dataKey="date"
+                      stroke="#64748b"
+                      fontSize={11}
+                      tickLine={false}
+                      minTickGap={45}
+                      tickFormatter={(val) => {
+                        const parts = val.split('-');
+                        if (parts.length === 3) {
+                          const months = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+                          return `${months[parseInt(parts[1], 10) - 1]} '${parts[0].slice(2)}`;
+                        }
+                        return val;
+                      }}
+                    />
+
+                    <YAxis
+                      domain={['auto', 'auto']}
+                      stroke="#64748b"
+                      fontSize={11}
+                      tickLine={false}
+                      orientation="right"
+                      tickFormatter={(val) => `$${val}`}
+                    />
+
+                    <Tooltip content={renderChartTooltip} />
+
+                    {/* Highlighted trade reference lines and area when a trade is selected */}
+                    {selectedChartTrade && (
+                      <>
+                        <ReferenceLine
+                          x={selectedChartTrade.entryDate}
+                          stroke="#38bdf8"
+                          strokeWidth={2}
+                          strokeDasharray="4 4"
+                          label={{
+                            value: `Entrada: ${selectedChartTrade.entryDate}`,
+                            fill: '#38bdf8',
+                            fontSize: 10,
+                            position: 'top',
+                            fontWeight: 'bold',
+                          }}
+                        />
+                        <ReferenceLine
+                          x={selectedChartTrade.exitDate}
+                          stroke={selectedChartTrade.returnPct > 0 ? '#10b981' : '#f43f5e'}
+                          strokeWidth={2}
+                          strokeDasharray="4 4"
+                          label={{
+                            value: `Salida (${selectedChartTrade.exitReason.includes('Take') ? 'Target' : selectedChartTrade.exitReason.includes('Stop') ? 'Stop' : 'OPEX'}): ${selectedChartTrade.exitDate}`,
+                            fill: selectedChartTrade.returnPct > 0 ? '#10b981' : '#f43f5e',
+                            fontSize: 10,
+                            position: 'top',
+                            fontWeight: 'bold',
+                          }}
+                        />
+                        <ReferenceArea
+                          x1={selectedChartTrade.entryDate}
+                          x2={selectedChartTrade.exitDate}
+                          fill={selectedChartTrade.returnPct > 0 ? '#10b981' : '#f43f5e'}
+                          fillOpacity={0.12}
+                        />
+                      </>
+                    )}
+
+                    <Area
+                      type="monotone"
+                      dataKey="close"
+                      stroke="#0ea5e9"
+                      strokeWidth={2}
+                      fillOpacity={1}
+                      fill="url(#qqqAreaGrad)"
+                      dot={renderCustomChartDot}
+                      activeDot={{ r: 5, fill: '#38bdf8', stroke: '#fff', strokeWidth: 1.5 }}
+                    />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            </section>
+
+            {/* Trades List Table for this selected view */}
+            <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
+                <div className="flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-emerald-400" />
+                  <h4 className="text-base font-bold text-white">
+                    Detalle de Operaciones en el Período Seleccionado ({chartFilteredTrades.length} Trades)
+                  </h4>
+                </div>
+                <span className="text-xs text-slate-400">
+                  Haz clic en cualquier fila para enfocarla en el gráfico
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-800 text-slate-400 font-mono">
+                      <th className="py-2.5 px-3">Ciclo</th>
+                      <th className="py-2.5 px-3">Activo</th>
+                      <th className="py-2.5 px-3">Fecha Entrada</th>
+                      <th className="py-2.5 px-3">QQQ Entrada</th>
+                      <th className="py-2.5 px-3">Fecha Salida</th>
+                      <th className="py-2.5 px-3">QQQ Salida</th>
+                      <th className="py-2.5 px-3">Tipo Salida</th>
+                      <th className="py-2.5 px-3 text-right">Retorno %</th>
+                      <th className="py-2.5 px-3 text-right">PnL USD</th>
+                      <th className="py-2.5 px-3 text-center">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60 font-mono text-[11px]">
+                    {chartFilteredTrades.map(t => {
+                      const isTarget = t.exitReason.toLowerCase().includes('take profit') || t.returnPct >= 20;
+                      const isStop = t.exitReason.toLowerCase().includes('stop');
+                      const isSelected = selectedChartTradeId === t.id;
+
+                      return (
+                        <tr
+                          key={t.id}
+                          onClick={() => setSelectedChartTradeId(isSelected ? null : t.id)}
+                          className={`cursor-pointer transition ${
+                            isSelected
+                              ? 'bg-sky-950/40 border-l-2 border-sky-400'
+                              : 'hover:bg-slate-800/40'
+                          }`}
+                        >
+                          <td className="py-2.5 px-3 font-sans font-bold text-white">
+                            {t.monthName}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span className={`px-2 py-0.5 rounded font-bold ${
+                              t.asset === 'TQQQ' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'
+                            }`}>
+                              {t.asset}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-300">{t.entryDate}</td>
+                          <td className="py-2.5 px-3 text-slate-300">${t.qqqEntryPrice.toFixed(2)}</td>
+                          <td className="py-2.5 px-3 text-slate-300">{t.exitDate}</td>
+                          <td className="py-2.5 px-3 text-slate-300">${t.qqqExitPrice.toFixed(2)}</td>
+                          <td className="py-2.5 px-3">
+                            <span className={`px-2 py-0.5 rounded font-bold text-[10px] ${
+                              isTarget
+                                ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
+                                : isStop
+                                  ? 'bg-rose-500/20 border border-rose-500/40 text-rose-300'
+                                  : 'bg-purple-500/20 border border-purple-500/40 text-purple-300'
+                            }`}>
+                              {isTarget && '🎯 TARGET (+25%)'}
+                              {isStop && '🛑 STOP LOSS (-10%)'}
+                              {!isTarget && !isStop && '⏰ OPEX (Vencimiento)'}
+                            </span>
+                          </td>
+                          <td className={`py-2.5 px-3 text-right font-bold ${t.returnPct > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {t.returnPct > 0 ? '+' : ''}{t.returnPct}%
+                          </td>
+                          <td className={`py-2.5 px-3 text-right font-bold ${t.pnl > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {t.pnl > 0 ? '+' : ''}${t.pnl.toLocaleString()}
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedChartTradeId(isSelected ? null : t.id);
+                              }}
+                              className={`px-2 py-1 rounded text-[10px] font-bold transition ${
+                                isSelected
+                                  ? 'bg-sky-500 text-slate-950'
+                                  : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                              }`}
+                            >
+                              {isSelected ? 'Ocultar' : 'Ver en Gráfico'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+          </div>
+        )}
+
+        {/* TAB 4: GAUSSIAN DISTRIBUTION (CAMPANA DE GAUSS) */}
         {activeTab === 'gauss' && (
           <div className="space-y-6">
             <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-6">
