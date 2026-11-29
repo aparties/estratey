@@ -485,7 +485,7 @@ export default function DashboardPage() {
             }`}
           >
             <Sliders className="w-4 h-4" />
-            <span>Simulador & Curva ($10k)</span>
+            <span>Simulador & Curva (${initialCapital.toLocaleString()})</span>
           </button>
 
           <button
@@ -687,7 +687,7 @@ export default function DashboardPage() {
                   </div>
                   <div className="px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-center">
                     <span className="text-[10px] uppercase text-slate-400 block font-semibold">Capital Asignado</span>
-                    <span className="text-base font-black text-white">$10,000.00</span>
+                    <span className="text-base font-black text-white">${initialCapital.toLocaleString()}.00</span>
                   </div>
                 </div>
               </div>
@@ -701,9 +701,10 @@ export default function DashboardPage() {
                   <h3 className="text-base font-bold text-white">Simulador Interactivo de Parámetros</h3>
                 </div>
                 <div className="text-xs text-slate-400 flex items-center gap-3">
-                  <span>Ajusta y evalúa el impacto instantáneo en los $10,000 iniciales</span>
+                  <span>Ajusta capital y parámetros para evaluar el impacto en tiempo real</span>
                   <button
                     onClick={() => {
+                      setInitialCapital(10000);
                       setMode('reversal');
                       setStopLossPct(10);
                       setTakeProfitPct(25);
@@ -714,6 +715,54 @@ export default function DashboardPage() {
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>Restablecer</span>
                   </button>
+                </div>
+              </div>
+
+              {/* Capital Inicial Config Bar */}
+              <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800/80 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <DollarSign className="w-4 h-4 text-emerald-400" />
+                    <span className="text-xs font-bold text-white uppercase tracking-wider">Capital Inicial de la Cuenta</span>
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    Modifica el saldo inicial para proyectar los rendimientos de la simulación
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-mono text-sm font-bold">$</span>
+                    <input
+                      type="number"
+                      min="1000"
+                      max="1000000"
+                      step="500"
+                      value={initialCapital}
+                      onChange={e => {
+                        const val = Number(e.target.value);
+                        if (val >= 0) setInitialCapital(val);
+                      }}
+                      className="w-36 pl-7 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono font-bold text-sm focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+
+                  {/* Preset quick buttons */}
+                  <div className="flex items-center gap-1.5">
+                    {[5000, 10000, 25000, 50000, 100000].map(amount => (
+                      <button
+                        key={amount}
+                        onClick={() => setInitialCapital(amount)}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold transition ${
+                          initialCapital === amount
+                            ? 'bg-emerald-500 text-slate-950 font-bold shadow-md'
+                            : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800'
+                        }`}
+                      >
+                        ${amount >= 1000 ? `${amount / 1000}k` : amount}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -789,7 +838,7 @@ export default function DashboardPage() {
                   <label className="text-xs font-semibold text-slate-300 flex justify-between">
                     <span>Gestión de Capital</span>
                     <span className="text-emerald-400 font-bold">
-                      {compounding ? 'Compuesto' : 'Fijo $10k'}
+                      {compounding ? 'Compuesto' : `Fijo $${(initialCapital / 1000).toFixed(0)}k`}
                     </span>
                   </label>
                   <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-950 border border-slate-800 text-xs">
@@ -803,7 +852,7 @@ export default function DashboardPage() {
                       onClick={() => setCompounding(false)}
                       className={`py-2 rounded-lg font-medium transition ${!compounding ? 'bg-emerald-500 text-slate-950 shadow-md font-bold' : 'text-slate-400 hover:text-white'}`}
                     >
-                      Fijo ($10k)
+                      Fijo (${(initialCapital / 1000).toFixed(0)}k)
                     </button>
                   </div>
                 </div>
@@ -816,7 +865,7 @@ export default function DashboardPage() {
                 <div>
                   <h3 className="text-base font-bold text-white flex items-center gap-2">
                     <TrendingUp className="w-5 h-5 text-emerald-400" />
-                    Curva de Crecimiento del Capital ($10,000 USD)
+                    Curva de Crecimiento del Capital (${initialCapital.toLocaleString()} USD)
                   </h3>
                   <p className="text-xs text-slate-400">
                     Evolución mes a mes desde 2020 hasta 2026 ejecutando la estrategia en días OPEX
@@ -829,7 +878,7 @@ export default function DashboardPage() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="w-3 h-3 rounded-full bg-slate-600"></span>
-                    <span className="text-slate-400">Capital Base ($10k)</span>
+                    <span className="text-slate-400">Capital Base (${initialCapital.toLocaleString()})</span>
                   </div>
                 </div>
               </div>
