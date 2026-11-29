@@ -838,98 +838,87 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      {/* Navigation Sub-header Tabs */}
-      <div className="border-b border-slate-800 bg-slate-900/40 sticky top-[65px] z-40 backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex overflow-x-auto gap-2 py-2.5">
+      {/* Navigation Sub-header Tabs (Text-only, no horizontal scrollbar) */}
+      <div className="border-b border-slate-800 bg-slate-900/60 sticky top-[65px] z-40 backdrop-blur-md">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center gap-1.5 sm:gap-2">
           <button
             onClick={() => setActiveTab('simulator')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${activeTab === 'simulator'
-                ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
-                : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+            className={`px-3.5 py-1.5 rounded-lg text-xs transition ${activeTab === 'simulator'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-md shadow-emerald-500/20'
+                : 'bg-slate-950/60 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
               }`}
           >
-            <Sliders className="w-4 h-4" />
-            <span>Simulador & Curva (${initialCapital.toLocaleString()})</span>
+            Simulador
           </button>
 
           <button
             onClick={() => setActiveTab('signal')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${activeTab === 'signal'
-                ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
-                : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+            className={`px-3.5 py-1.5 rounded-lg text-xs transition ${activeTab === 'signal'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-md shadow-emerald-500/20'
+                : 'bg-slate-950/60 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
               }`}
           >
-            <Target className="w-4 h-4 text-emerald-400" />
-            <span className="font-bold text-white">🎯 Próxima Entrada (Parámetros)</span>
-            <span className="px-1.5 py-0.2 rounded-md bg-emerald-500/20 text-[10px] font-mono text-emerald-300 animate-pulse">Dic 2026</span>
+            Próxima Entrada
           </button>
 
           <button
             onClick={() => setActiveTab('chart')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${activeTab === 'chart'
-                ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
-                : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+            className={`px-3.5 py-1.5 rounded-lg text-xs transition ${activeTab === 'chart'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-md shadow-emerald-500/20'
+                : 'bg-slate-950/60 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
               }`}
           >
-            <Activity className="w-4 h-4" />
-            <span className="font-bold">Gráfico Entradas &amp; Salidas (TradingView)</span>
-            <span className="px-1.5 py-0.2 rounded-md bg-sky-500/20 text-[10px] font-mono text-sky-300">Target &amp; Stop</span>
+            Gráfico Entradas y Salidas
           </button>
 
           <button
             onClick={() => setActiveTab('gauss')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${activeTab === 'gauss'
-                ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
-                : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+            className={`px-3.5 py-1.5 rounded-lg text-xs transition ${activeTab === 'gauss'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-md shadow-emerald-500/20'
+                : 'bg-slate-950/60 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
               }`}
           >
-            <Bell className="w-4 h-4" />
-            <span>Campana de Gauss (Distribución)</span>
+            Campana de Gauss
           </button>
 
           <button
             onClick={() => setActiveTab('yearly')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${activeTab === 'yearly'
-                ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
-                : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+            className={`px-3.5 py-1.5 rounded-lg text-xs transition ${activeTab === 'yearly'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-md shadow-emerald-500/20'
+                : 'bg-slate-950/60 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
               }`}
           >
-            <Calendar className="w-4 h-4" />
-            <span>Rendimiento por Años</span>
-            <span className="px-1.5 py-0.2 rounded-md bg-slate-800/80 text-[10px] font-mono text-emerald-400">7 Años</span>
+            Rendimiento Anual
           </button>
 
           <button
             onClick={() => setActiveTab('seasonality')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${activeTab === 'seasonality'
-                ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
-                : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+            className={`px-3.5 py-1.5 rounded-lg text-xs transition ${activeTab === 'seasonality'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-md shadow-emerald-500/20'
+                : 'bg-slate-950/60 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
               }`}
           >
-            <Award className="w-4 h-4" />
-            <span>Estacionalidad & Mejores Meses</span>
+            Estacionalidad
           </button>
 
           <button
             onClick={() => setActiveTab('regimes')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${activeTab === 'regimes'
-                ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
-                : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+            className={`px-3.5 py-1.5 rounded-lg text-xs transition ${activeTab === 'regimes'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-md shadow-emerald-500/20'
+                : 'bg-slate-950/60 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
               }`}
           >
-            <Compass className="w-4 h-4" />
-            <span>Régimen (Bajista / Alcista / Lateral)</span>
+            Régimen de Mercado
           </button>
 
           <button
             onClick={() => setActiveTab('trades')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${activeTab === 'trades'
-                ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
-                : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+            className={`px-3.5 py-1.5 rounded-lg text-xs transition ${activeTab === 'trades'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-md shadow-emerald-500/20'
+                : 'bg-slate-950/60 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
               }`}
           >
-            <Activity className="w-4 h-4" />
-            <span>Registro Operaciones ({simulation.trades.length})</span>
+            Registro de Trades
           </button>
         </div>
       </div>
