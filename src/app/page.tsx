@@ -21,7 +21,13 @@ import {
   BarChart3,
   Percent,
   Layers,
-  ArrowRight
+  ArrowRight,
+  Award,
+  Zap,
+  Activity,
+  Compass,
+  ArrowUpRight,
+  ArrowDownRight
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -33,12 +39,16 @@ import {
   CartesianGrid,
   BarChart,
   Bar,
-  Cell
+  Cell,
+  Legend
 } from 'recharts';
 import initialTradesData from '../../scratch/backtest_result.json';
 import { StrategyTrade, StrategyMetrics, UpcomingSignal } from '@/lib/types';
 
 export default function DashboardPage() {
+  // Navigation tabs
+  const [activeTab, setActiveTab] = useState<'simulator' | 'yearly' | 'seasonality' | 'regimes' | 'trades'>('simulator');
+
   // Simulator parameters
   const [initialCapital, setInitialCapital] = useState<number>(10000);
   const [mode, setMode] = useState<'reversal' | 'momentum'>('reversal');
@@ -179,7 +189,7 @@ export default function DashboardPage() {
     };
   }, [rawTrades, initialCapital, mode, stopLossPct, takeProfitPct, compounding]);
 
-  // Chart data
+  // Chart data for equity curve
   const chartData = useMemo(() => {
     const data = [
       { date: 'Inicio', balance: initialCapital, month: 'Inicial', pnl: 0 }
@@ -194,6 +204,211 @@ export default function DashboardPage() {
     });
     return data;
   }, [simulation.trades, initialCapital]);
+
+  // 1. Yearly Performance Breakdown Calculation
+  const yearlyStats = useMemo(() => {
+    const map = new Map<number, {
+      year: number;
+      trades: StrategyTrade[];
+      pnl: number;
+      wins: number;
+      losses: number;
+      tqqqCount: number;
+      sqqqCount: number;
+      bestTradePnl: number;
+      worstTradePnl: number;
+      context: string;
+      regime: 'Bajista' | 'Alcista' | 'Lateral';
+    }>();
+
+    // Known market contexts by year
+    const contexts: Record<number, { context: string; regime: 'Bajista' | 'Alcista' | 'Lateral' }> = {
+      2020: { context: 'Crash Pandemia & Recuperación V', regime: 'Alcista' },
+      2021: { context: 'Bull Market Tecnológico Exuberante', regime: 'Alcista' },
+      2022: { context: 'Bear Market Inflación (-35% Nasdaq)', regime: 'Bajista' },
+      2023: { context: 'Recuperación & Inicio Boom IA', regime: 'Alcista' },
+      2024: { context: 'Máximos Históricos & Rotación Tech', regime: 'Alcista' },
+      2025: { context: 'Rango y Consolidación Macro', regime: 'Lateral' },
+      2026: { context: 'Transición & Madurez de Ciclo', regime: 'Lateral' },
+    };
+
+    simulation.trades.forEach(t => {
+      if (!map.has(t.year)) {
+        const info = contexts[t.year] || { context: 'Mercado General', regime: 'Lateral' };
+        map.set(t.year, {
+          year: t.year,
+          trades: [],
+          pnl: 0,
+          wins: 0,
+          losses: 0,
+          tqqqCount: 0,
+          sqqqCount: 0,
+          bestTradePnl: -Infinity,
+          worstTradePnl: Infinity,
+          context: info.context,
+          regime: info.regime,
+        });
+      }
+      const entry = map.get(t.year)!;
+      entry.trades.push(t);
+      entry.pnl += t.pnl;
+      if (t.pnl > 0) entry.wins++;
+      if (t.pnl < 0) entry.losses++;
+      if (t.asset === 'TQQQ') entry.tqqqCount++;
+      else entry.sqqqCount++;
+      if (t.pnl > entry.bestTradePnl) entry.bestTradePnl = t.pnl;
+      if (t.pnl < entry.worstTradePnl) entry.worstTradePnl = t.pnl;
+    });
+
+    return Array.from(map.values()).sort((a, b) => a.year - b.year).map(y => {
+      const total = y.trades.length;
+      const winRate = total > 0 ? (y.wins / total) * 100 : 0;
+      const returnPct = (y.pnl / initialCapital) * 100;
+      return {
+        ...y,
+        total,
+        winRate: Number(winRate.toFixed(1)),
+        returnPct: Number(returnPct.toFixed(1)),
+        pnl: Number(y.pnl.toFixed(2)),
+      };
+    });
+  }, [simulation.trades, initialCapital]);
+
+  // 2. Monthly Seasonality (Enero a Diciembre)
+  const monthlySeasonality = useMemo(() => {
+    const monthNames = [
+      'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+      'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+    ];
+
+    const stats = monthNames.map((name, idx) => ({
+      monthIndex: idx + 1,
+      name,
+      shortName: name.slice(0, 3),
+      tradesCount: 0,
+      wins: 0,
+      losses: 0,
+      totalPnl: 0,
+      avgPnl: 0,
+      totalReturnPct: 0,
+      avgReturnPct: 0,
+      winRate: 0,
+    }));
+
+    simulation.trades.forEach(t => {
+      const item = stats[t.month - 1];
+      item.tradesCount++;
+      if (t.pnl > 0) item.wins++;
+      if (t.pnl < 0) item.losses++;
+      item.totalPnl += t.pnl;
+      item.totalReturnPct += t.returnPct;
+    });
+
+    stats.forEach(s => {
+      s.winRate = s.tradesCount > 0 ? Number(((s.wins / s.tradesCount) * 100).toFixed(1)) : 0;
+      s.avgPnl = s.tradesCount > 0 ? Number((s.totalPnl / s.tradesCount).toFixed(2)) : 0;
+      s.avgReturnPct = s.tradesCount > 0 ? Number((s.totalReturnPct / s.tradesCount).toFixed(2)) : 0;
+      s.totalPnl = Number(s.totalPnl.toFixed(2));
+    });
+
+    return stats;
+  }, [simulation.trades]);
+
+  // Ranked months (Best to Worst)
+  const rankedMonths = useMemo(() => {
+    return [...monthlySeasonality].sort((a, b) => b.totalPnl - a.totalPnl);
+  }, [monthlySeasonality]);
+
+  // 3. Market Regime Performance Breakdown (Bajista vs Alcista vs Lateral)
+  const regimeAnalysis = useMemo(() => {
+    const regimes: Record<'Bajista' | 'Alcista' | 'Lateral', {
+      name: string;
+      label: string;
+      icon: string;
+      description: string;
+      years: string;
+      trades: StrategyTrade[];
+      pnl: number;
+      wins: number;
+      losses: number;
+      tqqqTrades: number;
+      sqqqTrades: number;
+      bestTrade: StrategyTrade | null;
+      verdict: string;
+    }> = {
+      Bajista: {
+        name: 'Mercado Bajista',
+        label: 'Bear Market',
+        icon: '🐻',
+        description: 'Caídas prolongadas y correcciones severas del Nasdaq-100 (como el mercado bajista de 2022 con -35% en QQQ).',
+        years: '2022',
+        trades: [],
+        pnl: 0,
+        wins: 0,
+        losses: 0,
+        tqqqTrades: 0,
+        sqqqTrades: 0,
+        bestTrade: null,
+        verdict: 'ALTAMENTE RENTABLE: En mercado bajista, los rebotes hacia el día 8 fallan con rapidez, permitiendo que SQQQ capture desplomes masivos hacia el vencimiento, y los rebotes de sobreventa extrema en TQQQ generan ganancias rápidas del +25%.'
+      },
+      Alcista: {
+        name: 'Mercado Alcista',
+        label: 'Bull Market',
+        icon: '🐂',
+        description: 'Rallys sostenidos y expansión de múltiplos tecnológicos (como 2021, 2023 y 2024 en el boom de IA).',
+        years: '2020, 2021, 2023, 2024',
+        trades: [],
+        pnl: 0,
+        wins: 0,
+        losses: 0,
+        tqqqTrades: 0,
+        sqqqTrades: 0,
+        bestTrade: null,
+        verdict: 'MUY RENTABLE CON VOLATILIDAD: Excelente rendimiento en años con retrocesos saludables (2024 acumuló +$6.7k). Sin embargo, en tramos alcistas parabólicos sin pausa, SQQQ puede activar el Stop Loss del 10%.'
+      },
+      Lateral: {
+        name: 'Mercado Lateral / Rango',
+        label: 'Sideways / Range',
+        icon: '⚖️',
+        description: 'Mercados sin tendencia clara, oscilaciones erráticas y compresión de volatilidad (como 2025 y 2026).',
+        years: '2025, 2026',
+        trades: [],
+        pnl: 0,
+        wins: 0,
+        losses: 0,
+        tqqqTrades: 0,
+        sqqqTrades: 0,
+        bestTrade: null,
+        verdict: 'DESEMPEÑO MODERADO: En rangos estrechos, los movimientos no siempre alcanzan el Take Profit del 20-25%. Se recomienda ajustar el Take Profit a 12-15% para asegurar beneficios antes del vencimiento.'
+      }
+    };
+
+    yearlyStats.forEach(y => {
+      const reg = regimes[y.regime];
+      y.trades.forEach(t => {
+        reg.trades.push(t);
+        reg.pnl += t.pnl;
+        if (t.pnl > 0) reg.wins++;
+        if (t.pnl < 0) reg.losses++;
+        if (t.asset === 'TQQQ') reg.tqqqTrades++;
+        else reg.sqqqTrades++;
+        if (!reg.bestTrade || t.pnl > reg.bestTrade.pnl) {
+          reg.bestTrade = t;
+        }
+      });
+    });
+
+    return Object.values(regimes).map(r => {
+      const total = r.trades.length;
+      const winRate = total > 0 ? (r.wins / total) * 100 : 0;
+      return {
+        ...r,
+        total,
+        winRate: Number(winRate.toFixed(1)),
+        pnl: Number(r.pnl.toFixed(2)),
+      };
+    });
+  }, [yearlyStats]);
 
   // Filtered trades for table
   const filteredTrades = useMemo(() => {
@@ -258,104 +473,75 @@ export default function DashboardPage() {
         </div>
       </header>
 
+      {/* Navigation Sub-header Tabs */}
+      <div className="border-b border-slate-800 bg-slate-900/40 sticky top-[65px] z-40 backdrop-blur-sm">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex overflow-x-auto gap-2 py-2.5">
+          <button
+            onClick={() => setActiveTab('simulator')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
+              activeTab === 'simulator'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
+                : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+            }`}
+          >
+            <Sliders className="w-4 h-4" />
+            <span>Simulador & Curva ($10k)</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('yearly')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
+              activeTab === 'yearly'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
+                : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+            }`}
+          >
+            <Calendar className="w-4 h-4" />
+            <span>Rendimiento por Años</span>
+            <span className="px-1.5 py-0.2 rounded-md bg-slate-800/80 text-[10px] font-mono text-emerald-400">7 Años</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('seasonality')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
+              activeTab === 'seasonality'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
+                : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+            }`}
+          >
+            <Award className="w-4 h-4" />
+            <span>Estacionalidad & Mejores Meses</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('regimes')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
+              activeTab === 'regimes'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
+                : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+            }`}
+          >
+            <Compass className="w-4 h-4" />
+            <span>Régimen (Bajista / Alcista / Lateral)</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('trades')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
+              activeTab === 'trades'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-lg shadow-emerald-500/20'
+                : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+            }`}
+          >
+            <Activity className="w-4 h-4" />
+            <span>Registro Operaciones ({simulation.trades.length})</span>
+          </button>
+        </div>
+      </div>
+
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
 
-        {/* Video Strategy Overview Banner */}
-        <section className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900/90 to-slate-950 p-5 shadow-xl relative overflow-hidden">
-          <div className="absolute right-0 top-0 translate-x-12 -translate-y-8 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
-          
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-2 max-w-3xl">
-              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400 uppercase tracking-wider">
-                <Sparkles className="w-4 h-4 text-emerald-400" />
-                Fundamento de la Estrategia Analizada del Video
-              </div>
-              <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
-                El Efecto OPEX: Cambio de Tendencia 8 Días Antes del 3er Viernes
-              </h2>
-              <p className="text-sm text-slate-300 leading-relaxed">
-                En el video pedagógico, Hyenuk Chu demuestra cómo la expiración mensual de contratos de opciones (el tercer viernes de cada mes) genera una concentración extrema de volatilidad y coberturas institucionales. <strong>Aproximadamente 7 a 8 días hábiles antes del vencimiento</strong>, el mercado suele agotar el impulso previo y experimentar un <strong>giro de tendencia (reversión a la media)</strong>.
-              </p>
-            </div>
-
-            <button
-              onClick={() => setShowTheory(!showTheory)}
-              className="self-start lg:self-center flex items-center gap-2 text-xs font-medium px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition"
-            >
-              <Info className="w-4 h-4 text-emerald-400" />
-              <span>{showTheory ? 'Ocultar Análisis Detallado' : 'Ver Reglas y Tesis del Video'}</span>
-              {showTheory ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
-          </div>
-
-          {/* Collapsible Theory Cards */}
-          {showTheory && (
-            <div className="mt-5 pt-5 border-t border-slate-800/80 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-              <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
-                <div className="flex items-center gap-2 text-emerald-400 font-semibold">
-                  <Calendar className="w-4 h-4" />
-                  <span>1. El Ciclo de 8 Días</span>
-                </div>
-                <p className="text-slate-400 leading-relaxed">
-                  El vencimiento mensual ocurre el 3er viernes. Contando 8 sesiones hacia atrás (miércoles/jueves de la semana anterior), los creadores de mercado ajustan sus deltas y gammas, produciendo retrocesos en mercados sobreextendidos o rebotes en mercados sobrevendidos.
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
-                <div className="flex items-center gap-2 text-teal-400 font-semibold">
-                  <Layers className="w-4 h-4" />
-                  <span>2. Adaptación a TQQQ & SQQQ</span>
-                </div>
-                <p className="text-slate-400 leading-relaxed">
-                  En lugar de opciones sujetas al desgaste destructivo por tiempo (Theta decay) y spreads bid-ask amplios, operamos <strong>TQQQ (3x Bull)</strong> cuando QQQ llega sobrevendido, y <strong>SQQQ (3x Bear)</strong> cuando llega sobreextendido.
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
-                <div className="flex items-center gap-2 text-amber-400 font-semibold">
-                  <ShieldAlert className="w-4 h-4" />
-                  <span>3. Gestión de Salidas y Riesgo</span>
-                </div>
-                <p className="text-slate-400 leading-relaxed">
-                  Salida natural en la semana de vencimiento (viernes OPEX). Para proteger el capital de $10,000, incorporamos un <strong>Stop Loss de 10%</strong> y un <strong>Take Profit de 20-25%</strong> que corta pérdidas rápidamente y toma utilidades asimétricas.
-                </p>
-              </div>
-            </div>
-          )}
-        </section>
-
-        {/* Upcoming Signal Card */}
-        <section className="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-5 backdrop-blur-sm relative">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
-                <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
-                  Próxima Oportunidad Mensual Detectada
-                </span>
-              </div>
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                Ciclo OPEX Diciembre 2026 — Vencimiento: 18 de Diciembre
-              </h3>
-              <p className="text-xs text-slate-300 max-w-3xl leading-relaxed">
-                Ventana de entrada estimada: <strong>8 al 9 de Diciembre de 2026</strong> (8 sesiones previas al 3er viernes). El algoritmo evalúa el sesgo de QQQ a la fecha de entrada: si cotiza extendido se emite compra de <strong>SQQQ</strong>; si cotiza en retroceso hacia soporte se emite compra de <strong>TQQQ</strong>.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-3 shrink-0">
-              <div className="px-4 py-2.5 rounded-xl bg-slate-900/90 border border-emerald-500/40 text-center">
-                <span className="text-[10px] uppercase text-slate-400 block font-semibold">Activo Sugerido</span>
-                <span className="text-base font-black text-emerald-400">SQQQ (3x Short)</span>
-              </div>
-              <div className="px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-center">
-                <span className="text-[10px] uppercase text-slate-400 block font-semibold">Capital Asignado</span>
-                <span className="text-base font-black text-white">$10,000.00</span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Top Metrics Cards */}
+        {/* Top Key Metrics Ribbon */}
         <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
           <div className="p-4 rounded-xl bg-slate-900/70 border border-slate-800">
             <span className="text-[11px] text-slate-400 font-medium block">Capital Inicial</span>
@@ -410,323 +596,861 @@ export default function DashboardPage() {
           </div>
         </section>
 
-        {/* Interactive Parameter Simulator */}
-        <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
-            <div className="flex items-center gap-2">
-              <Sliders className="w-5 h-5 text-emerald-400" />
-              <h3 className="text-base font-bold text-white">Simulador Interactivo de Parámetros</h3>
-            </div>
-            <div className="text-xs text-slate-400 flex items-center gap-3">
-              <span>Ajusta y evalúa el impacto instantáneo en los $10,000 iniciales</span>
-              <button
-                onClick={() => {
-                  setMode('reversal');
-                  setStopLossPct(10);
-                  setTakeProfitPct(25);
-                  setCompounding(true);
-                }}
-                className="flex items-center gap-1 text-emerald-400 hover:text-emerald-300 font-medium transition"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Restablecer</span>
-              </button>
-            </div>
-          </div>
+        {/* TAB 1: SIMULATOR & EQUITY CURVE */}
+        {activeTab === 'simulator' && (
+          <div className="space-y-6">
+            {/* Strategy Overview Banner */}
+            <section className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900/90 to-slate-950 p-5 shadow-xl relative overflow-hidden">
+              <div className="absolute right-0 top-0 translate-x-12 -translate-y-8 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
+              
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-2 max-w-3xl">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400 uppercase tracking-wider">
+                    <Sparkles className="w-4 h-4 text-emerald-400" />
+                    Fundamento de la Estrategia Analizada del Video
+                  </div>
+                  <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+                    El Efecto OPEX: Giro de Tendencia 8 Días Antes del Vencimiento Mensual
+                  </h2>
+                  <p className="text-sm text-slate-300 leading-relaxed">
+                    Hyenuk Chu demuestra cómo la expiración mensual de opciones (el tercer viernes de cada mes) concentra flujos de rebalanceo y desmonte de coberturas. <strong>Aproximadamente 7 a 8 días hábiles antes del vencimiento</strong>, el mercado suele agotar el impulso y experimentar un <strong>giro de tendencia (reversión a la media)</strong>.
+                  </p>
+                </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {/* Mode Selector */}
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-slate-300 flex justify-between">
-                <span>Modo de Estrategia</span>
-                <span className="text-emerald-400 font-bold">
-                  {mode === 'reversal' ? 'Reversión (Hyenuk)' : 'Momentum'}
+                <button
+                  onClick={() => setShowTheory(!showTheory)}
+                  className="self-start lg:self-center flex items-center gap-2 text-xs font-medium px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition"
+                >
+                  <Info className="w-4 h-4 text-emerald-400" />
+                  <span>{showTheory ? 'Ocultar Análisis Detallado' : 'Ver Reglas y Tesis del Video'}</span>
+                  {showTheory ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+
+              {showTheory && (
+                <div className="mt-5 pt-5 border-t border-slate-800/80 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                  <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
+                    <div className="flex items-center gap-2 text-emerald-400 font-semibold">
+                      <Calendar className="w-4 h-4" />
+                      <span>1. El Ciclo de 8 Días</span>
+                    </div>
+                    <p className="text-slate-400 leading-relaxed">
+                      El vencimiento mensual ocurre el 3er viernes. Contando 8 sesiones hacia atrás, los creadores de mercado ajustan sus deltas y gammas, produciendo retrocesos en mercados sobreextendidos o rebotes en mercados sobrevendidos.
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
+                    <div className="flex items-center gap-2 text-teal-400 font-semibold">
+                      <Layers className="w-4 h-4" />
+                      <span>2. Adaptación a TQQQ & SQQQ</span>
+                    </div>
+                    <p className="text-slate-400 leading-relaxed">
+                      En lugar de opciones sujetas a pérdida por Theta decay, operamos <strong>TQQQ (3x Bull)</strong> cuando QQQ llega sobrevendido, y <strong>SQQQ (3x Bear)</strong> cuando llega sobreextendido.
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
+                    <div className="flex items-center gap-2 text-amber-400 font-semibold">
+                      <ShieldAlert className="w-4 h-4" />
+                      <span>3. Gestión de Salidas y Riesgo</span>
+                    </div>
+                    <p className="text-slate-400 leading-relaxed">
+                      Salida en vencimiento (viernes OPEX). Incorporamos un <strong>Stop Loss de 10%</strong> y un <strong>Take Profit de 20-25%</strong> que corta pérdidas y toma utilidades asimétricas.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* Upcoming Signal Card */}
+            <section className="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-5 backdrop-blur-sm relative">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+                    <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
+                      Próxima Oportunidad Mensual Detectada
+                    </span>
+                  </div>
+                  <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                    Ciclo OPEX Diciembre 2026 — Vencimiento: 18 de Diciembre
+                  </h3>
+                  <p className="text-xs text-slate-300 max-w-3xl leading-relaxed">
+                    Ventana de entrada estimada: <strong>8 al 9 de Diciembre de 2026</strong> (8 sesiones previas al 3er viernes). El algoritmo evalúa el sesgo de QQQ: si cotiza extendido se emite compra de <strong>SQQQ</strong>; si cotiza en retroceso hacia soporte se emite compra de <strong>TQQQ</strong>.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3 shrink-0">
+                  <div className="px-4 py-2.5 rounded-xl bg-slate-900/90 border border-emerald-500/40 text-center">
+                    <span className="text-[10px] uppercase text-slate-400 block font-semibold">Activo Sugerido</span>
+                    <span className="text-base font-black text-emerald-400">SQQQ (3x Short)</span>
+                  </div>
+                  <div className="px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-center">
+                    <span className="text-[10px] uppercase text-slate-400 block font-semibold">Capital Asignado</span>
+                    <span className="text-base font-black text-white">$10,000.00</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Interactive Parameter Simulator */}
+            <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+                <div className="flex items-center gap-2">
+                  <Sliders className="w-5 h-5 text-emerald-400" />
+                  <h3 className="text-base font-bold text-white">Simulador Interactivo de Parámetros</h3>
+                </div>
+                <div className="text-xs text-slate-400 flex items-center gap-3">
+                  <span>Ajusta y evalúa el impacto instantáneo en los $10,000 iniciales</span>
+                  <button
+                    onClick={() => {
+                      setMode('reversal');
+                      setStopLossPct(10);
+                      setTakeProfitPct(25);
+                      setCompounding(true);
+                    }}
+                    className="flex items-center gap-1 text-emerald-400 hover:text-emerald-300 font-medium transition"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Restablecer</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-slate-300 flex justify-between">
+                    <span>Modo de Estrategia</span>
+                    <span className="text-emerald-400 font-bold">
+                      {mode === 'reversal' ? 'Reversión (Hyenuk)' : 'Momentum'}
+                    </span>
+                  </label>
+                  <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-950 border border-slate-800 text-xs">
+                    <button
+                      onClick={() => setMode('reversal')}
+                      className={`py-2 rounded-lg font-medium transition ${mode === 'reversal' ? 'bg-emerald-500 text-slate-950 shadow-md font-bold' : 'text-slate-400 hover:text-white'}`}
+                    >
+                      Reversión (Video)
+                    </button>
+                    <button
+                      onClick={() => setMode('momentum')}
+                      className={`py-2 rounded-lg font-medium transition ${mode === 'momentum' ? 'bg-emerald-500 text-slate-950 shadow-md font-bold' : 'text-slate-400 hover:text-white'}`}
+                    >
+                      Momentum
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex justify-between text-xs font-semibold text-slate-300">
+                    <span>Protección Stop Loss</span>
+                    <span className="text-rose-400 font-bold">{stopLossPct > 0 ? `-${stopLossPct}%` : 'Desactivado'}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="20"
+                    step="1"
+                    value={stopLossPct}
+                    onChange={e => setStopLossPct(Number(e.target.value))}
+                    className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-500"
+                  />
+                  <div className="flex justify-between text-[10px] text-slate-500">
+                    <span>0% (Sin SL)</span>
+                    <span>8%</span>
+                    <span>10% (Recomendado)</span>
+                    <span>20%</span>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex justify-between text-xs font-semibold text-slate-300">
+                    <span>Objetivo Take Profit</span>
+                    <span className="text-emerald-400 font-bold">{takeProfitPct > 0 ? `+${takeProfitPct}%` : 'Desactivado'}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="40"
+                    step="5"
+                    value={takeProfitPct}
+                    onChange={e => setTakeProfitPct(Number(e.target.value))}
+                    className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-500"
+                  />
+                  <div className="flex justify-between text-[10px] text-slate-500">
+                    <span>Sin TP</span>
+                    <span>15%</span>
+                    <span>25% (Recomendado)</span>
+                    <span>40%</span>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-slate-300 flex justify-between">
+                    <span>Gestión de Capital</span>
+                    <span className="text-emerald-400 font-bold">
+                      {compounding ? 'Compuesto' : 'Fijo $10k'}
+                    </span>
+                  </label>
+                  <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-950 border border-slate-800 text-xs">
+                    <button
+                      onClick={() => setCompounding(true)}
+                      className={`py-2 rounded-lg font-medium transition ${compounding ? 'bg-emerald-500 text-slate-950 shadow-md font-bold' : 'text-slate-400 hover:text-white'}`}
+                    >
+                      Compuesto
+                    </button>
+                    <button
+                      onClick={() => setCompounding(false)}
+                      className={`py-2 rounded-lg font-medium transition ${!compounding ? 'bg-emerald-500 text-slate-950 shadow-md font-bold' : 'text-slate-400 hover:text-white'}`}
+                    >
+                      Fijo ($10k)
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Equity Curve Chart */}
+            <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <TrendingUp className="w-5 h-5 text-emerald-400" />
+                    Curva de Crecimiento del Capital ($10,000 USD)
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Evolución mes a mes desde 2020 hasta 2026 ejecutando la estrategia en días OPEX
+                  </p>
+                </div>
+                <div className="flex items-center gap-4 text-xs font-medium">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-full bg-emerald-400"></span>
+                    <span className="text-slate-300">Saldo Estrategia</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-full bg-slate-600"></span>
+                    <span className="text-slate-400">Capital Base ($10k)</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="h-80 w-full pt-2">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={chartData} margin={{ top: 10, right: 10, left: 10, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="colorBalance" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#10b981" stopOpacity={0.4}/>
+                        <stop offset="95%" stopColor="#10b981" stopOpacity={0.0}/>
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <XAxis
+                      dataKey="month"
+                      stroke="#64748b"
+                      fontSize={11}
+                      tickLine={false}
+                      interval={7}
+                    />
+                    <YAxis
+                      stroke="#64748b"
+                      fontSize={11}
+                      tickLine={false}
+                      domain={['auto', 'auto']}
+                      tickFormatter={val => `$${(val / 1000).toFixed(0)}k`}
+                    />
+                    <Tooltip
+                      content={({ active, payload }) => {
+                        if (active && payload && payload.length) {
+                          const data = payload[0].payload;
+                          return (
+                            <div className="p-3 bg-slate-900 border border-slate-700 rounded-xl shadow-xl text-xs space-y-1">
+                              <p className="font-bold text-white">{data.month} ({data.date})</p>
+                              <p className="text-emerald-400 font-semibold text-sm">
+                                Saldo: ${data.balance?.toLocaleString()}
+                              </p>
+                              {data.pnl !== 0 && (
+                                <p className={data.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                                  Resultado mes: {data.pnl > 0 ? '+' : ''}${data.pnl?.toLocaleString()}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        }
+                        return null;
+                      }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="balance"
+                      stroke="#10b981"
+                      strokeWidth={2.5}
+                      fillOpacity={1}
+                      fill="url(#colorBalance)"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* TAB 2: YEARLY BREAKDOWN */}
+        {activeTab === 'yearly' && (
+          <div className="space-y-6">
+            <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <Calendar className="w-5 h-5 text-emerald-400" />
+                    Comparativa de Rendimiento Año por Año (2020 – 2026)
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Desempeño anual detallado, tasa de acierto y comportamiento en cada ciclo de mercado
+                  </p>
+                </div>
+                <span className="text-xs px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300">
+                  Capital Base: ${initialCapital.toLocaleString()} USD
                 </span>
-              </label>
-              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-950 border border-slate-800 text-xs">
-                <button
-                  onClick={() => setMode('reversal')}
-                  className={`py-2 rounded-lg font-medium transition ${mode === 'reversal' ? 'bg-emerald-500 text-slate-950 shadow-md font-bold' : 'text-slate-400 hover:text-white'}`}
-                >
-                  Reversión (Video)
-                </button>
-                <button
-                  onClick={() => setMode('momentum')}
-                  className={`py-2 rounded-lg font-medium transition ${mode === 'momentum' ? 'bg-emerald-500 text-slate-950 shadow-md font-bold' : 'text-slate-400 hover:text-white'}`}
-                >
-                  Momentum
-                </button>
               </div>
-            </div>
 
-            {/* Stop Loss Slider */}
-            <div className="space-y-2">
-              <div className="flex justify-between text-xs font-semibold text-slate-300">
-                <span>Protección Stop Loss</span>
-                <span className="text-rose-400 font-bold">{stopLossPct > 0 ? `-${stopLossPct}%` : 'Desactivado'}</span>
+              {/* Annual Bar Chart */}
+              <div className="h-72 w-full pt-2">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={yearlyStats} margin={{ top: 10, right: 10, left: 10, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <XAxis dataKey="year" stroke="#64748b" fontSize={12} tickLine={false} />
+                    <YAxis
+                      stroke="#64748b"
+                      fontSize={11}
+                      tickLine={false}
+                      tickFormatter={val => `$${val}`}
+                    />
+                    <Tooltip
+                      content={({ active, payload }) => {
+                        if (active && payload && payload.length) {
+                          const data = payload[0].payload;
+                          return (
+                            <div className="p-3 bg-slate-900 border border-slate-700 rounded-xl shadow-xl text-xs space-y-1">
+                              <p className="font-bold text-white text-sm">Año {data.year}</p>
+                              <p className="text-slate-400">{data.context}</p>
+                              <p className={`font-bold ${data.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                PnL Neto: {data.pnl >= 0 ? '+' : ''}${data.pnl.toLocaleString()} ({data.returnPct}%)
+                              </p>
+                              <p className="text-slate-300">Win Rate: {data.winRate}% ({data.wins}W / {data.losses}L)</p>
+                            </div>
+                          );
+                        }
+                        return null;
+                      }}
+                    />
+                    <Bar dataKey="pnl" radius={[6, 6, 0, 0]}>
+                      {yearlyStats.map((entry, index) => (
+                        <Cell
+                          key={`cell-${index}`}
+                          fill={entry.pnl >= 0 ? '#10b981' : '#f43f5e'}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
-              <input
-                type="range"
-                min="0"
-                max="20"
-                step="1"
-                value={stopLossPct}
-                onChange={e => setStopLossPct(Number(e.target.value))}
-                className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-500"
-              />
-              <div className="flex justify-between text-[10px] text-slate-500">
-                <span>0% (Sin SL)</span>
-                <span>8%</span>
-                <span>10% (Recomendado)</span>
-                <span>20%</span>
-              </div>
-            </div>
 
-            {/* Take Profit Slider */}
-            <div className="space-y-2">
-              <div className="flex justify-between text-xs font-semibold text-slate-300">
-                <span>Objetivo Take Profit</span>
-                <span className="text-emerald-400 font-bold">{takeProfitPct > 0 ? `+${takeProfitPct}%` : 'Desactivado'}</span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="40"
-                step="5"
-                value={takeProfitPct}
-                onChange={e => setTakeProfitPct(Number(e.target.value))}
-                className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-500"
-              />
-              <div className="flex justify-between text-[10px] text-slate-500">
-                <span>Sin TP</span>
-                <span>15%</span>
-                <span>25% (Recomendado)</span>
-                <span>40%</span>
-              </div>
-            </div>
-
-            {/* Compounding Toggle */}
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-slate-300 flex justify-between">
-                <span>Gestión de Capital</span>
-                <span className="text-emerald-400 font-bold">
-                  {compounding ? 'Compuesto' : 'Fijo $10k'}
-                </span>
-              </label>
-              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-950 border border-slate-800 text-xs">
-                <button
-                  onClick={() => setCompounding(true)}
-                  className={`py-2 rounded-lg font-medium transition ${compounding ? 'bg-emerald-500 text-slate-950 shadow-md font-bold' : 'text-slate-400 hover:text-white'}`}
-                >
-                  Compuesto
-                </button>
-                <button
-                  onClick={() => setCompounding(false)}
-                  className={`py-2 rounded-lg font-medium transition ${!compounding ? 'bg-emerald-500 text-slate-950 shadow-md font-bold' : 'text-slate-400 hover:text-white'}`}
-                >
-                  Fijo ($10k)
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Equity Curve Chart */}
-        <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <TrendingUp className="w-5 h-5 text-emerald-400" />
-                Curva de Crecimiento del Capital ($10,000 USD)
-              </h3>
-              <p className="text-xs text-slate-400">
-                Evolución mes a mes desde 2020 hasta 2026 ejecutando la estrategia en días OPEX
-              </p>
-            </div>
-            <div className="flex items-center gap-4 text-xs font-medium">
-              <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-full bg-emerald-400"></span>
-                <span className="text-slate-300">Saldo Estrategia</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-full bg-slate-600"></span>
-                <span className="text-slate-400">Capital Base ($10k)</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="h-80 w-full pt-2">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData} margin={{ top: 10, right: 10, left: 10, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="colorBalance" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.4}/>
-                    <stop offset="95%" stopColor="#10b981" stopOpacity={0.0}/>
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis
-                  dataKey="month"
-                  stroke="#64748b"
-                  fontSize={11}
-                  tickLine={false}
-                  interval={7}
-                />
-                <YAxis
-                  stroke="#64748b"
-                  fontSize={11}
-                  tickLine={false}
-                  domain={['auto', 'auto']}
-                  tickFormatter={val => `$${(val / 1000).toFixed(0)}k`}
-                />
-                <Tooltip
-                  content={({ active, payload }) => {
-                    if (active && payload && payload.length) {
-                      const data = payload[0].payload;
-                      return (
-                        <div className="p-3 bg-slate-900 border border-slate-700 rounded-xl shadow-xl text-xs space-y-1">
-                          <p className="font-bold text-white">{data.month} ({data.date})</p>
-                          <p className="text-emerald-400 font-semibold text-sm">
-                            Saldo: ${data.balance?.toLocaleString()}
-                          </p>
-                          {data.pnl !== 0 && (
-                            <p className={data.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                              Resultado mes: {data.pnl > 0 ? '+' : ''}${data.pnl?.toLocaleString()}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    }
-                    return null;
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="balance"
-                  stroke="#10b981"
-                  strokeWidth={2.5}
-                  fillOpacity={1}
-                  fill="url(#colorBalance)"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </section>
-
-        {/* Monthly Trade Log & Filter Section */}
-        <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div>
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Calendar className="w-5 h-5 text-emerald-400" />
-                Registro Histórico de Operaciones Mensuales ({filteredTrades.length} meses)
-              </h3>
-              <p className="text-xs text-slate-400">
-                Detalle de cada entrada 8 días antes del 3er viernes y salida en vencimiento
-              </p>
-            </div>
-
-            {/* Filter controls */}
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              {/* Year filter */}
-              <select
-                value={filterYear}
-                onChange={e => setFilterYear(e.target.value)}
-                className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 focus:outline-none focus:border-emerald-500"
-              >
-                <option value="ALL">Todos los Años</option>
-                {years.map(y => (
-                  <option key={y} value={y}>{y}</option>
-                ))}
-              </select>
-
-              {/* Asset filter */}
-              <select
-                value={filterAsset}
-                onChange={e => setFilterAsset(e.target.value)}
-                className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 focus:outline-none focus:border-emerald-500"
-              >
-                <option value="ALL">Todos los Activos</option>
-                <option value="TQQQ">Solo TQQQ (Bull 3x)</option>
-                <option value="SQQQ">Solo SQQQ (Bear 3x)</option>
-              </select>
-
-              {/* Outcome filter */}
-              <select
-                value={filterOutcome}
-                onChange={e => setFilterOutcome(e.target.value)}
-                className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 focus:outline-none focus:border-emerald-500"
-              >
-                <option value="ALL">Todos los Resultados</option>
-                <option value="WIN">Ganadoras</option>
-                <option value="LOSS">Perdedoras</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Trades Table */}
-          <div className="overflow-x-auto rounded-xl border border-slate-800">
-            <table className="w-full text-left text-xs text-slate-300">
-              <thead className="bg-slate-950 text-slate-400 uppercase text-[10px] font-semibold tracking-wider border-b border-slate-800">
-                <tr>
-                  <th className="py-3 px-3">Mes / Ciclo</th>
-                  <th className="py-3 px-3">Activo</th>
-                  <th className="py-3 px-3">Entrada (8d Antes)</th>
-                  <th className="py-3 px-3">Salida (OPEX)</th>
-                  <th className="py-3 px-3">Motivo Salida</th>
-                  <th className="py-3 px-3 text-right">Retorno %</th>
-                  <th className="py-3 px-3 text-right">PnL ($)</th>
-                  <th className="py-3 px-3 text-right">Saldo Cuenta</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/60 font-mono">
-                {filteredTrades.map(trade => {
-                  const isWin = trade.pnl >= 0;
-                  return (
-                    <tr key={trade.id} className="hover:bg-slate-800/40 transition">
-                      <td className="py-3 px-3 font-medium text-white">
-                        <span className="font-sans font-semibold">{trade.monthName}</span>
-                        <span className="text-[10px] text-slate-500 block font-mono">OPEX: {trade.targetOpexDate}</span>
-                      </td>
-
-                      <td className="py-3 px-3">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${trade.asset === 'TQQQ' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-rose-500/20 text-rose-400 border border-rose-500/30'}`}>
-                          {trade.asset}
-                        </span>
-                      </td>
-
-                      <td className="py-3 px-3">
-                        <span>{trade.entryDate}</span>
-                        <span className="text-slate-400 block">${trade.entryPrice.toFixed(2)}</span>
-                      </td>
-
-                      <td className="py-3 px-3">
-                        <span>{trade.exitDate}</span>
-                        <span className="text-slate-400 block">${trade.exitPrice.toFixed(2)}</span>
-                      </td>
-
-                      <td className="py-3 px-3 font-sans text-[11px] text-slate-400">
-                        {trade.exitReason}
-                      </td>
-
-                      <td className={`py-3 px-3 text-right font-bold ${isWin ? 'text-emerald-400' : 'text-rose-400'}`}>
-                        {trade.returnPct > 0 ? '+' : ''}{trade.returnPct}%
-                      </td>
-
-                      <td className={`py-3 px-3 text-right font-bold ${isWin ? 'text-emerald-400' : 'text-rose-400'}`}>
-                        {trade.pnl > 0 ? '+' : ''}${trade.pnl.toLocaleString()}
-                      </td>
-
-                      <td className="py-3 px-3 text-right text-white font-bold">
-                        ${trade.balance.toLocaleString()}
-                      </td>
+              {/* Yearly Table */}
+              <div className="overflow-x-auto rounded-xl border border-slate-800">
+                <table className="w-full text-left text-xs text-slate-300">
+                  <thead className="bg-slate-950 text-slate-400 uppercase text-[10px] font-semibold tracking-wider border-b border-slate-800">
+                    <tr>
+                      <th className="py-3 px-3">Año</th>
+                      <th className="py-3 px-3">Contexto de Mercado</th>
+                      <th className="py-3 px-3">Régimen</th>
+                      <th className="py-3 px-3 text-center">Trades</th>
+                      <th className="py-3 px-3 text-center">Win Rate</th>
+                      <th className="py-3 px-3 text-center">TQQQ / SQQQ</th>
+                      <th className="py-3 px-3 text-right">Mejor Trade</th>
+                      <th className="py-3 px-3 text-right">PnL Neto ($)</th>
+                      <th className="py-3 px-3 text-right">Retorno %</th>
                     </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60 font-mono">
+                    {yearlyStats.map(y => {
+                      const isWin = y.pnl >= 0;
+                      return (
+                        <tr key={y.year} className="hover:bg-slate-800/40 transition">
+                          <td className="py-3 px-3 font-bold text-white text-sm">
+                            {y.year}
+                          </td>
+                          <td className="py-3 px-3 font-sans text-slate-300">
+                            {y.context}
+                          </td>
+                          <td className="py-3 px-3">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              y.regime === 'Bajista'
+                                ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                                : y.regime === 'Alcista'
+                                ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                                : 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
+                            }`}>
+                              {y.regime}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            {y.total}
+                          </td>
+                          <td className="py-3 px-3 text-center font-bold text-white">
+                            {y.winRate}% <span className="text-[10px] text-slate-500 font-normal">({y.wins}W/{y.losses}L)</span>
+                          </td>
+                          <td className="py-3 px-3 text-center text-[11px]">
+                            <span className="text-emerald-400 font-bold">{y.tqqqCount}</span> / <span className="text-rose-400 font-bold">{y.sqqqCount}</span>
+                          </td>
+                          <td className="py-3 px-3 text-right text-emerald-400 font-bold">
+                            +${y.bestTradePnl.toLocaleString()}
+                          </td>
+                          <td className={`py-3 px-3 text-right font-bold text-sm ${isWin ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {y.pnl >= 0 ? '+' : ''}${y.pnl.toLocaleString()}
+                          </td>
+                          <td className={`py-3 px-3 text-right font-bold ${isWin ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {y.returnPct >= 0 ? '+' : ''}{y.returnPct}%
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* TAB 3: MONTHLY SEASONALITY & BEST MONTHS */}
+        {activeTab === 'seasonality' && (
+          <div className="space-y-6">
+            <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <Award className="w-5 h-5 text-emerald-400" />
+                    Estacionalidad Mensual: Los Mejores y Peores Meses de la Estrategia
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Acumulado histórico de cada mes del calendario (Enero a Diciembre a lo largo de 7 años)
+                  </p>
+                </div>
+                <span className="text-xs px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300">
+                  82 Operaciones Consolidadas
+                </span>
+              </div>
+
+              {/* Top 3 Best & Worst Highlights */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Best Months */}
+                <div className="p-4 rounded-xl bg-emerald-950/20 border border-emerald-500/30 space-y-3">
+                  <div className="flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-wider">
+                    <ArrowUpRight className="w-4 h-4" />
+                    <span>Top 3 Meses Más Rentables</span>
+                  </div>
+                  <div className="space-y-2">
+                    {rankedMonths.slice(0, 3).map((m, idx) => (
+                      <div key={m.name} className="flex items-center justify-between p-2.5 rounded-lg bg-slate-950/60 border border-slate-800/80">
+                        <div className="flex items-center gap-3">
+                          <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 font-bold text-xs flex items-center justify-center">
+                            #{idx + 1}
+                          </span>
+                          <div>
+                            <span className="font-bold text-white text-sm">{m.name}</span>
+                            <span className="text-[10px] text-slate-400 block">Win Rate: {m.winRate}% ({m.wins}W / {m.losses}L)</span>
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-emerald-400 font-bold text-sm block">
+                            +${m.totalPnl.toLocaleString()}
+                          </span>
+                          <span className="text-[10px] text-emerald-500 font-medium">
+                            +{m.avgReturnPct}% prom/trade
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Worst Months */}
+                <div className="p-4 rounded-xl bg-rose-950/20 border border-rose-500/30 space-y-3">
+                  <div className="flex items-center gap-2 text-rose-400 text-xs font-bold uppercase tracking-wider">
+                    <ArrowDownRight className="w-4 h-4" />
+                    <span>Meses de Mayor Precaución / Menor Rendimiento</span>
+                  </div>
+                  <div className="space-y-2">
+                    {rankedMonths.slice(-3).reverse().map((m, idx) => (
+                      <div key={m.name} className="flex items-center justify-between p-2.5 rounded-lg bg-slate-950/60 border border-slate-800/80">
+                        <div className="flex items-center gap-3">
+                          <span className="w-6 h-6 rounded-full bg-rose-500/20 text-rose-400 font-bold text-xs flex items-center justify-center">
+                            #{idx + 1}
+                          </span>
+                          <div>
+                            <span className="font-bold text-white text-sm">{m.name}</span>
+                            <span className="text-[10px] text-slate-400 block">Win Rate: {m.winRate}% ({m.wins}W / {m.losses}L)</span>
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-rose-400 font-bold text-sm block">
+                            ${m.totalPnl.toLocaleString()}
+                          </span>
+                          <span className="text-[10px] text-rose-500 font-medium">
+                            {m.avgReturnPct}% prom/trade
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Monthly Seasonality Bar Chart */}
+              <div className="h-72 w-full pt-2">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={monthlySeasonality} margin={{ top: 10, right: 10, left: 10, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <XAxis dataKey="shortName" stroke="#64748b" fontSize={12} tickLine={false} />
+                    <YAxis
+                      stroke="#64748b"
+                      fontSize={11}
+                      tickLine={false}
+                      tickFormatter={val => `$${val}`}
+                    />
+                    <Tooltip
+                      content={({ active, payload }) => {
+                        if (active && payload && payload.length) {
+                          const data = payload[0].payload;
+                          return (
+                            <div className="p-3 bg-slate-900 border border-slate-700 rounded-xl shadow-xl text-xs space-y-1">
+                              <p className="font-bold text-white text-sm">{data.name}</p>
+                              <p className={`font-bold ${data.totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                PnL Acumulado: {data.totalPnl >= 0 ? '+' : ''}${data.totalPnl.toLocaleString()}
+                              </p>
+                              <p className="text-slate-300">Retorno promedio: {data.avgReturnPct}%</p>
+                              <p className="text-slate-400">Tasa de Acierto: {data.winRate}% ({data.wins}W / {data.losses}L)</p>
+                            </div>
+                          );
+                        }
+                        return null;
+                      }}
+                    />
+                    <Bar dataKey="totalPnl" radius={[6, 6, 0, 0]}>
+                      {monthlySeasonality.map((entry, index) => (
+                        <Cell
+                          key={`month-cell-${index}`}
+                          fill={entry.totalPnl >= 0 ? '#10b981' : '#f43f5e'}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              {/* Seasonality Table */}
+              <div className="overflow-x-auto rounded-xl border border-slate-800">
+                <table className="w-full text-left text-xs text-slate-300">
+                  <thead className="bg-slate-950 text-slate-400 uppercase text-[10px] font-semibold tracking-wider border-b border-slate-800">
+                    <tr>
+                      <th className="py-3 px-3">Mes del Año</th>
+                      <th className="py-3 px-3 text-center">Ciclos Operados</th>
+                      <th className="py-3 px-3 text-center">Ganadas / Perdidas</th>
+                      <th className="py-3 px-3 text-center">Tasa de Acierto</th>
+                      <th className="py-3 px-3 text-right">Retorno Prom. por Trade</th>
+                      <th className="py-3 px-3 text-right">PnL Acumulado ($)</th>
+                      <th className="py-3 px-3 text-center">Calificación</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60 font-mono">
+                    {monthlySeasonality.map(m => {
+                      const isPositive = m.totalPnl >= 0;
+                      let badge = 'Estable';
+                      let badgeClass = 'bg-blue-500/20 text-blue-400 border border-blue-500/30';
+                      if (m.totalPnl > 2000) {
+                        badge = 'Excelente ★★★';
+                        badgeClass = 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-bold';
+                      } else if (m.totalPnl > 500) {
+                        badge = 'Muy Bueno ★★';
+                        badgeClass = 'bg-teal-500/20 text-teal-400 border border-teal-500/30';
+                      } else if (m.totalPnl < -2000) {
+                        badge = 'Riesgo Alto ⚠️';
+                        badgeClass = 'bg-rose-500/20 text-rose-400 border border-rose-500/30 font-bold';
+                      } else if (m.totalPnl < 0) {
+                        badge = 'Precaución';
+                        badgeClass = 'bg-amber-500/20 text-amber-400 border border-amber-500/30';
+                      }
+
+                      return (
+                        <tr key={m.name} className="hover:bg-slate-800/40 transition">
+                          <td className="py-3 px-3 font-bold text-white text-sm">
+                            {m.name}
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            {m.tradesCount}
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            {m.wins}W / {m.losses}L
+                          </td>
+                          <td className="py-3 px-3 text-center font-bold text-white">
+                            {m.winRate}%
+                          </td>
+                          <td className={`py-3 px-3 text-right font-bold ${m.avgReturnPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {m.avgReturnPct >= 0 ? '+' : ''}{m.avgReturnPct}%
+                          </td>
+                          <td className={`py-3 px-3 text-right font-bold text-sm ${isPositive ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {m.totalPnl >= 0 ? '+' : ''}${m.totalPnl.toLocaleString()}
+                          </td>
+                          <td className="py-3 px-3 text-center font-sans">
+                            <span className={`px-2 py-0.5 rounded text-[10px] ${badgeClass}`}>
+                              {badge}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* TAB 4: MARKET REGIMES (BAJISTA / ALCISTA / LATERAL) */}
+        {activeTab === 'regimes' && (
+          <div className="space-y-6">
+            <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-6">
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <Compass className="w-5 h-5 text-emerald-400" />
+                  ¿Cómo Funciona la Estrategia en Mercados Bajistas, Alcistas y Laterales?
+                </h3>
+                <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                  Desglose del comportamiento del algoritmo según la condición macroeconómica y técnica del Nasdaq-100
+                </p>
+              </div>
+
+              {/* 3 Regime Cards */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                {regimeAnalysis.map(reg => {
+                  const isPositive = reg.pnl >= 0;
+                  return (
+                    <div
+                      key={reg.name}
+                      className={`p-5 rounded-2xl border space-y-4 flex flex-col justify-between ${
+                        reg.name === 'Mercado Bajista'
+                          ? 'bg-amber-950/15 border-amber-500/30'
+                          : reg.name === 'Mercado Alcista'
+                          ? 'bg-emerald-950/15 border-emerald-500/30'
+                          : 'bg-blue-950/15 border-blue-500/30'
+                      }`}
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-3xl">{reg.icon}</span>
+                          <span className={`px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
+                            reg.name === 'Mercado Bajista'
+                              ? 'bg-amber-500/20 text-amber-400'
+                              : reg.name === 'Mercado Alcista'
+                              ? 'bg-emerald-500/20 text-emerald-400'
+                              : 'bg-blue-500/20 text-blue-400'
+                          }`}>
+                            {reg.label}
+                          </span>
+                        </div>
+
+                        <div>
+                          <h4 className="text-lg font-bold text-white">{reg.name}</h4>
+                          <span className="text-[11px] text-slate-400 font-mono">Años muestra: {reg.years}</span>
+                        </div>
+
+                        <p className="text-xs text-slate-300 leading-relaxed">
+                          {reg.description}
+                        </p>
+
+                        {/* Metrics Grid */}
+                        <div className="grid grid-cols-2 gap-2 pt-2 text-xs font-mono">
+                          <div className="p-2.5 rounded-lg bg-slate-950/70 border border-slate-800">
+                            <span className="text-[10px] text-slate-400 block font-sans">PnL Total</span>
+                            <span className={`font-bold text-sm ${isPositive ? 'text-emerald-400' : 'text-rose-400'}`}>
+                              {reg.pnl >= 0 ? '+' : ''}${reg.pnl.toLocaleString()}
+                            </span>
+                          </div>
+
+                          <div className="p-2.5 rounded-lg bg-slate-950/70 border border-slate-800">
+                            <span className="text-[10px] text-slate-400 block font-sans">Tasa de Acierto</span>
+                            <span className="font-bold text-sm text-white">
+                              {reg.winRate}% ({reg.wins}W / {reg.losses}L)
+                            </span>
+                          </div>
+
+                          <div className="p-2.5 rounded-lg bg-slate-950/70 border border-slate-800">
+                            <span className="text-[10px] text-slate-400 block font-sans">Operaciones TQQQ</span>
+                            <span className="font-bold text-sm text-emerald-400">
+                              {reg.tqqqTrades} compras
+                            </span>
+                          </div>
+
+                          <div className="p-2.5 rounded-lg bg-slate-950/70 border border-slate-800">
+                            <span className="text-[10px] text-slate-400 block font-sans">Operaciones SQQQ</span>
+                            <span className="font-bold text-sm text-rose-400">
+                              {reg.sqqqTrades} compras
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Verdict Box */}
+                      <div className="p-3 rounded-xl bg-slate-950/90 border border-slate-800 text-[11px] space-y-1 mt-3">
+                        <span className="text-emerald-400 font-bold block uppercase tracking-wider text-[10px]">
+                          Veredicto Operativo:
+                        </span>
+                        <p className="text-slate-300 leading-relaxed">
+                          {reg.verdict}
+                        </p>
+                      </div>
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
+              </div>
+
+              {/* Comparative Summary Insights */}
+              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+                <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                  Conclusión Clave: ¿Dónde Funciona Mejor la Estrategia?
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-slate-300 leading-relaxed">
+                  <div className="p-3 rounded-lg bg-slate-900/60 border border-slate-800/80">
+                    <strong className="text-amber-400 block mb-1">1. Dominio en Mercado Bajista (2022)</strong>
+                    A diferencia del Buy & Hold (que perdió -35% en el Nasdaq en 2022), esta estrategia generó <strong>+$2,934.85</strong>. Los falsos rebotes alcistas se agotan casi matemáticamente en la ventana de 8 días antes de OPEX.
+                  </div>
+                  <div className="p-3 rounded-lg bg-slate-900/60 border border-slate-800/80">
+                    <strong className="text-emerald-400 block mb-1">2. Ganancias Récord en Años de Expansión (2024)</strong>
+                    En 2024 acumuló <strong>+$6,772.77</strong> gracias a retrocesos saludables aprovechados con SQQQ y rebotes con TQQQ hacia máximos.
+                  </div>
+                  <div className="p-3 rounded-lg bg-slate-900/60 border border-slate-800/80">
+                    <strong className="text-blue-400 block mb-1">3. Regla de Oro en Mercado Lateral</strong>
+                    En mercados de rango comprimido, el movimiento promedio es menor (+5% a +10%). Para maximizar el win rate, se recomienda fijar el Take Profit en 15% y no forzar objetivos del 30%.
+                  </div>
+                </div>
+              </div>
+            </section>
           </div>
-        </section>
+        )}
+
+        {/* TAB 5: TRADES LOG TABLE */}
+        {activeTab === 'trades' && (
+          <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <Calendar className="w-5 h-5 text-emerald-400" />
+                  Registro Histórico de Operaciones Mensuales ({filteredTrades.length} meses)
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Detalle de cada entrada 8 días antes del 3er viernes y salida en vencimiento
+                </p>
+              </div>
+
+              {/* Filter controls */}
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  value={filterYear}
+                  onChange={e => setFilterYear(e.target.value)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 focus:outline-none focus:border-emerald-500"
+                >
+                  <option value="ALL">Todos los Años</option>
+                  {years.map(y => (
+                    <option key={y} value={y}>{y}</option>
+                  ))}
+                </select>
+
+                <select
+                  value={filterAsset}
+                  onChange={e => setFilterAsset(e.target.value)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 focus:outline-none focus:border-emerald-500"
+                >
+                  <option value="ALL">Todos los Activos</option>
+                  <option value="TQQQ">Solo TQQQ (Bull 3x)</option>
+                  <option value="SQQQ">Solo SQQQ (Bear 3x)</option>
+                </select>
+
+                <select
+                  value={filterOutcome}
+                  onChange={e => setFilterOutcome(e.target.value)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 focus:outline-none focus:border-emerald-500"
+                >
+                  <option value="ALL">Todos los Resultados</option>
+                  <option value="WIN">Ganadoras</option>
+                  <option value="LOSS">Perdedoras</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Trades Table */}
+            <div className="overflow-x-auto rounded-xl border border-slate-800">
+              <table className="w-full text-left text-xs text-slate-300">
+                <thead className="bg-slate-950 text-slate-400 uppercase text-[10px] font-semibold tracking-wider border-b border-slate-800">
+                  <tr>
+                    <th className="py-3 px-3">Mes / Ciclo</th>
+                    <th className="py-3 px-3">Activo</th>
+                    <th className="py-3 px-3">Entrada (8d Antes)</th>
+                    <th className="py-3 px-3">Salida (OPEX)</th>
+                    <th className="py-3 px-3">Motivo Salida</th>
+                    <th className="py-3 px-3 text-right">Retorno %</th>
+                    <th className="py-3 px-3 text-right">PnL ($)</th>
+                    <th className="py-3 px-3 text-right">Saldo Cuenta</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60 font-mono">
+                  {filteredTrades.map(trade => {
+                    const isWin = trade.pnl >= 0;
+                    return (
+                      <tr key={trade.id} className="hover:bg-slate-800/40 transition">
+                        <td className="py-3 px-3 font-medium text-white">
+                          <span className="font-sans font-semibold">{trade.monthName}</span>
+                          <span className="text-[10px] text-slate-500 block font-mono">OPEX: {trade.targetOpexDate}</span>
+                        </td>
+
+                        <td className="py-3 px-3">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${trade.asset === 'TQQQ' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-rose-500/20 text-rose-400 border border-rose-500/30'}`}>
+                            {trade.asset}
+                          </span>
+                        </td>
+
+                        <td className="py-3 px-3">
+                          <span>{trade.entryDate}</span>
+                          <span className="text-slate-400 block">${trade.entryPrice.toFixed(2)}</span>
+                        </td>
+
+                        <td className="py-3 px-3">
+                          <span>{trade.exitDate}</span>
+                          <span className="text-slate-400 block">${trade.exitPrice.toFixed(2)}</span>
+                        </td>
+
+                        <td className="py-3 px-3 font-sans text-[11px] text-slate-400">
+                          {trade.exitReason}
+                        </td>
+
+                        <td className={`py-3 px-3 text-right font-bold ${isWin ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          {trade.returnPct > 0 ? '+' : ''}{trade.returnPct}%
+                        </td>
+
+                        <td className={`py-3 px-3 text-right font-bold ${isWin ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          {trade.pnl > 0 ? '+' : ''}${trade.pnl.toLocaleString()}
+                        </td>
+
+                        <td className="py-3 px-3 text-right text-white font-bold">
+                          ${trade.balance.toLocaleString()}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
 
         {/* Database & Vercel Deployment Panel */}
         <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
