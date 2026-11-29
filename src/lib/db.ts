@@ -1,5 +1,5 @@
 import { Pool } from 'pg';
-import fallbackData from '../../scratch/backtest_result.json';
+import fallbackData from '@/data/backtest_result.json';
 import { StrategyMetrics, StrategyTrade, UpcomingSignal } from './types';
 
 const connectionString = process.env.DATABASE_URL;

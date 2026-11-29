@@ -85,7 +85,7 @@ async function seed() {
   `);
 
   console.log('Tables created. Reading backtest results...');
-  const backtestData = JSON.parse(fs.readFileSync(path.join(__dirname, '../scratch/backtest_result.json'), 'utf8'));
+  const backtestData = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/data/backtest_result.json'), 'utf8'));
 
   // Clean and insert strategy info
   await client.query('DELETE FROM strategy_info');

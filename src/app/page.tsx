@@ -54,7 +54,7 @@ import {
   ReferenceLine,
   ReferenceArea
 } from 'recharts';
-import initialTradesData from '../../scratch/backtest_result.json';
+import initialTradesData from '@/data/backtest_result.json';
 import qqqBarsData from '@/data/qqq_bars.json';
 import { StrategyTrade, StrategyMetrics, UpcomingSignal } from '@/lib/types';
 
