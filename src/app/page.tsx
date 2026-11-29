@@ -70,6 +70,7 @@ export default function DashboardPage() {
 
   // Simulator parameters
   const [initialCapital, setInitialCapital] = useState<number>(10000);
+  const [startYear, setStartYear] = useState<number>(2020);
   const [mode, setMode] = useState<'reversal' | 'momentum'>('reversal');
   const [stopLossPct, setStopLossPct] = useState<number>(10); // 10%
   const [takeProfitPct, setTakeProfitPct] = useState<number>(25); // 25%
@@ -133,7 +134,10 @@ export default function DashboardPage() {
     let currentBalance = initialCapital;
     const computedTrades: StrategyTrade[] = [];
 
-    rawTrades.forEach(raw => {
+    // Filter rawTrades to only simulate from selected startYear onwards
+    const tradesToSimulate = rawTrades.filter(raw => raw.year >= startYear);
+
+    tradesToSimulate.forEach(raw => {
       // Determine asset based on mode
       let asset = raw.asset;
       if (mode === 'momentum') {
@@ -222,7 +226,7 @@ export default function DashboardPage() {
         grossLoss: Number(grossLoss.toFixed(2)),
       }
     };
-  }, [rawTrades, initialCapital, mode, stopLossPct, takeProfitPct, compounding]);
+  }, [rawTrades, initialCapital, startYear, mode, stopLossPct, takeProfitPct, compounding]);
 
   // Selected trade for isolated monthly metrics
   const selectedTrade = useMemo(() => {
@@ -1226,6 +1230,51 @@ export default function DashboardPage() {
                 </div>
               </div>
 
+              {/* Año de Inicio Selector */}
+              <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800/80 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-sky-400" />
+                    <span className="text-xs font-bold text-white uppercase tracking-wider">Año de Inicio de la Simulación</span>
+                    {startYear !== 2020 && (
+                      <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-[10px] font-bold">
+                        Desde {startYear} ({simulation.trades.length} meses operados)
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    Selecciona en qué año comenzar la estrategia con los ${initialCapital.toLocaleString()} USD (recalcula métricas y curva)
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { year: 2020, label: '2020 (Todo)' },
+                    { year: 2021, label: '2021' },
+                    { year: 2022, label: '2022 (Bajista)' },
+                    { year: 2023, label: '2023' },
+                    { year: 2024, label: '2024 (Reciente)' },
+                    { year: 2025, label: '2025' },
+                    { year: 2026, label: '2026' },
+                  ].map(item => (
+                    <button
+                      key={item.year}
+                      onClick={() => {
+                        setStartYear(item.year);
+                        setSelectedTradeId(null);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                        startYear === item.year
+                          ? 'bg-sky-500 text-slate-950 font-bold shadow-md shadow-sky-500/20'
+                          : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
                 <div className="space-y-2">
                   <label className="text-xs font-semibold text-slate-300 flex justify-between">
@@ -1325,7 +1374,7 @@ export default function DashboardPage() {
                 <div>
                   <h3 className="text-base font-bold text-white flex items-center gap-2">
                     <TrendingUp className="w-5 h-5 text-emerald-400" />
-                    Curva de Crecimiento del Capital (${initialCapital.toLocaleString()} USD)
+                    Curva de Crecimiento del Capital (${initialCapital.toLocaleString()} USD desde {startYear})
                   </h3>
                   <p className="text-xs text-slate-400">
                     Haz clic en cualquier punto del gráfico para aislar ese mes específico y revisar sus estadísticas
