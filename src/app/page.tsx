@@ -56,7 +56,7 @@ import {
 } from 'recharts';
 import initialTradesData from '@/data/backtest_result.json';
 import qqqBarsData from '@/data/qqq_bars.json';
-import { StrategyTrade, StrategyMetrics, UpcomingSignal } from '@/lib/types';
+import { StrategyTrade, StrategyMetrics, UpcomingSignal, LiveEntryAnalysis } from '@/lib/types';
 
 export default function DashboardPage() {
   // Navigation tabs
@@ -95,23 +95,52 @@ export default function DashboardPage() {
   const [filterOutcome, setFilterOutcome] = useState<string>('ALL');
   const [showTheory, setShowTheory] = useState<boolean>(true);
 
-  // Live DB status
+  // Live DB status & Entry Analysis
   const [dbStatus, setDbStatus] = useState<{ connected: boolean; latencyMs: number; host: string }>({
     connected: true,
     latencyMs: 142,
     host: 'ep-broad-sky-bdzx1xjy-pooler.c-8.us-east-2.aws.neon.tech',
   });
   const [isRefreshingDb, setIsRefreshingDb] = useState<boolean>(false);
+  const [liveAnalysis, setLiveAnalysis] = useState<LiveEntryAnalysis | null>(null);
+  const [isRefreshingAnalysis, setIsRefreshingAnalysis] = useState<boolean>(false);
 
-  // Fetch live signal & db status on mount
+  const applyAnalysis = (analysis: LiveEntryAnalysis) => {
+    setLiveAnalysis(analysis);
+    setCheckMomentum(analysis.checklist.momentum);
+    setCheckEMA(analysis.checklist.ema);
+    setCheckLevels(analysis.checklist.levels);
+    setCheckRSI(analysis.checklist.rsi);
+    setCheckCandle(analysis.checklist.candle);
+    if (analysis.recommendedAsset === 'SQQQ' || analysis.recommendedAsset === 'TQQQ') {
+      setNextTradeAsset(analysis.recommendedAsset);
+    }
+  };
+
+  // Fetch live signal, entry analysis & db status on mount
   useEffect(() => {
     fetch('/api/signals')
       .then(r => r.json())
       .then(d => {
         if (d.dbStatus) setDbStatus(d.dbStatus);
+        if (d.analysis) applyAnalysis(d.analysis);
       })
       .catch(() => { });
   }, []);
+
+  const refreshAnalysis = async () => {
+    setIsRefreshingAnalysis(true);
+    try {
+      const res = await fetch('/api/signals?force=true');
+      const data = await res.json();
+      if (data.dbStatus) setDbStatus(data.dbStatus);
+      if (data.analysis) applyAnalysis(data.analysis);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setIsRefreshingAnalysis(false);
+    }
+  };
 
   const refreshDb = async () => {
     setIsRefreshingDb(true);
@@ -311,8 +340,10 @@ export default function DashboardPage() {
     const entryWindow = '8 al 9 de Diciembre de 2026 (15:45 - 15:55 EST)';
     const exitDate = '18 de Diciembre de 2026 (15:50 EST antes del cierre)';
 
-    // Approximate reference prices
-    const estPrice = nextTradeAsset === 'SQQQ' ? 8.50 : 48.85;
+    // Live reference prices when available
+    const estPrice = nextTradeAsset === 'SQQQ'
+      ? (liveAnalysis?.sqqqPrice || 8.50)
+      : (liveAnalysis?.tqqqPrice || 48.85);
     const shares = Math.max(1, Math.floor(initialCapital / estPrice));
     const totalInvested = shares * estPrice;
 
@@ -340,7 +371,7 @@ export default function DashboardPage() {
       targetProfitDollars,
       riskRewardRatio,
     };
-  }, [nextTradeAsset, initialCapital, stopLossPct, takeProfitPct]);
+  }, [nextTradeAsset, initialCapital, stopLossPct, takeProfitPct, liveAnalysis]);
 
   // Decision Checklist Evaluation Score
   const checklistEvaluation = useMemo(() => {
@@ -1552,6 +1583,43 @@ export default function DashboardPage() {
                     Hyenuk Chu explica que esta anomalía ocurre exactamente <strong>7 a 8 días hábiles antes del 3er viernes</strong> de cada mes (miércoles o jueves previo). En el video, él especula con contratos de opciones (comprando PUTs ante sobreextensión alcista o CALLs ante sobreventa). En este dashboard, aplicamos dicha anomalía a los ETFs apalancados <strong>SQQQ (equivalente al PUT)</strong> y <strong>TQQQ (equivalente al CALL)</strong>, utilizando las herramientas visuales que Hyenuk muestra: sobreextensión, figuras chartistas (banderines/ángulos de 90°), nubes de Ichimoku, promedios y velas de giro.
                   </p>
                 </div>
+              </div>
+
+              {/* Live Analysis Date & Indicators Bar */}
+              <div className="p-3.5 rounded-xl bg-slate-950/90 border border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <div className="flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-emerald-400" />
+                    <span className="text-slate-400">Última sesión analizada:</span>
+                    <span className="font-mono font-bold text-white">
+                      {liveAnalysis ? liveAnalysis.analyzedDate : 'Cargando...'}
+                    </span>
+                    {liveAnalysis && (
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${liveAnalysis.isToday
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                        : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                        }`}>
+                        {liveAnalysis.isToday ? 'Hoy' : 'Último cierre disponible'}
+                      </span>
+                    )}
+                  </div>
+                  {liveAnalysis && (
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-slate-300 border-l border-slate-800 pl-3">
+                      <span>QQQ: <strong className="text-white">${liveAnalysis.qqqPrice.toFixed(2)}</strong></span>
+                      <span>Mom 7d: <strong className={liveAnalysis.indicators.momentumPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}>{liveAnalysis.indicators.momentumPct >= 0 ? '+' : ''}{liveAnalysis.indicators.momentumPct}%</strong></span>
+                      <span>EMA8/21: <strong className="text-white">${liveAnalysis.indicators.ema8.toFixed(1)} / ${liveAnalysis.indicators.ema21.toFixed(1)}</strong></span>
+                      <span>RSI(14): <strong className="text-white">{liveAnalysis.indicators.rsi14}</strong></span>
+                    </div>
+                  )}
+                </div>
+                <button
+                  onClick={refreshAnalysis}
+                  disabled={isRefreshingAnalysis}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition disabled:opacity-50 self-start lg:self-auto"
+                >
+                  <RotateCcw className={`w-3.5 h-3.5 ${isRefreshingAnalysis ? 'animate-spin' : ''}`} />
+                  {isRefreshingAnalysis ? 'Actualizando...' : 'Actualizar Análisis'}
+                </button>
               </div>
 
               {/* 5 Interactive Criteria Cards */}

@@ -2,13 +2,13 @@ import https from 'https';
 import { getPool } from './db';
 import baselineBars from '@/data/qqq_bars.json';
 
-interface YahooBar {
+export interface YahooBar {
   date: string;
   close: number;
 }
 
-// Fetch latest daily bars for QQQ from Yahoo Finance API
-function fetchYahooBars(symbol = 'QQQ', range = '1mo'): Promise<YahooBar[]> {
+// Fetch latest daily bars for QQQ (or SQQQ/TQQQ) from Yahoo Finance API
+export function fetchYahooBars(symbol = 'QQQ', range = '1mo'): Promise<YahooBar[]> {
   return new Promise((resolve, reject) => {
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1d&range=${range}`;
 
@@ -169,5 +169,23 @@ export async function getMergedChartBars(): Promise<{ date: string; close: numbe
   } catch (error) {
     console.warn('[GetBars Warning] Usando datos base locales:', (error as Error).message);
     return baselineBars;
+  }
+}
+
+export async function upsertMarketBars(symbol: string, bars: YahooBar[]): Promise<void> {
+  const pool = getPool();
+  if (!pool || bars.length === 0) return;
+  try {
+    for (const b of bars) {
+      await pool.query(
+        `INSERT INTO market_bars (symbol, bar_date, close_price)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (symbol, bar_date)
+         DO UPDATE SET close_price = EXCLUDED.close_price`,
+        [symbol, b.date, b.close]
+      );
+    }
+  } catch (e: any) {
+    console.warn(`[UpsertBars Warning] ${symbol}:`, e.message);
   }
 }
