@@ -57,6 +57,7 @@ import {
 import initialTradesData from '@/data/backtest_result.json';
 import qqqBarsData from '@/data/qqq_bars.json';
 import { StrategyTrade, StrategyMetrics, UpcomingSignal, LiveEntryAnalysis } from '@/lib/types';
+import { getNextOpexCycle } from '@/lib/opex';
 
 export default function DashboardPage() {
   // Navigation tabs
@@ -298,25 +299,32 @@ export default function DashboardPage() {
     // Value at Risk (VaR 95% Paramétrico)
     const var95 = mean - 1.645 * std;
 
-    // Define bins from -15% to +30% in step of 5%
-    const step = 5;
-    const minBin = -15;
-    const maxBin = 30;
+    // Define explicit non-overlapping bins (step 2.5%) so negative and positive returns never mix at 0%
+    const step = 2.5;
+    const rawMin = Math.min(...returns, -10);
+    const rawMax = Math.max(...returns, 25);
+    const minBin = Math.floor(rawMin / step) * step;
+    const maxBin = Math.floor(rawMax / step) * step;
     const bins = [];
 
-    for (let x = minBin; x <= maxBin; x += step) {
-      const binMin = x - step / 2;
-      const binMax = x + step / 2;
-      const count = returns.filter(r => r >= binMin && r < binMax).length;
+    for (let binMin = minBin; binMin <= maxBin; binMin += step) {
+      const binMax = binMin + step;
+      const isLast = binMin + step > maxBin;
+      const count = returns.filter(r => r >= binMin && (isLast ? r <= binMax : r < binMax)).length;
 
-      // Theoretical Normal PDF value scaled to trade count
-      const z = (x - mean) / std;
-      const pdf = (1 / (std * Math.sqrt(2 * Math.PI))) * Math.exp(-0.5 * z * z);
+      // Theoretical Normal PDF value evaluated at bin midpoint, scaled to trade count
+      const mid = (binMin + binMax) / 2;
+      const z = std > 0 ? (mid - mean) / std : 0;
+      const pdf = std > 0 ? (1 / (std * Math.sqrt(2 * Math.PI))) * Math.exp(-0.5 * z * z) : 0;
       const theoreticalGauss = Number((pdf * step * n).toFixed(1));
 
+      const fmt = (v: number) => `${v > 0 ? '+' : ''}${Number.isInteger(v) ? v : v.toFixed(1)}%`;
+
       bins.push({
-        range: `${x >= 0 ? '+' : ''}${x}%`,
-        xValue: x,
+        range: `${fmt(binMin)} a ${fmt(binMax)}`,
+        shortRange: `${binMin > 0 ? '+' : ''}${Number.isInteger(binMin) ? binMin : binMin.toFixed(1)}%`,
+        xValue: mid,
+        isNegative: binMax <= 0,
         frecuenciaReal: count,
         campanaGauss: theoreticalGauss,
         pctTotal: Number(((count / n) * 100).toFixed(1))
@@ -335,10 +343,10 @@ export default function DashboardPage() {
 
   // 2. UPCOMING ORDER PARAMETERS CALCULATOR (PRÓXIMA ENTRADA)
   const nextOrderParams = useMemo(() => {
-    // Current target OPEX: 18 de Diciembre de 2026
-    const targetOpex = '18 de Diciembre de 2026';
-    const entryWindow = '8 al 9 de Diciembre de 2026 (15:45 - 15:55 EST)';
-    const exitDate = '18 de Diciembre de 2026 (15:50 EST antes del cierre)';
+    const opexCycle = getNextOpexCycle(liveAnalysis?.nyToday);
+    const targetOpex = opexCycle.targetOpexLabel;
+    const entryWindow = opexCycle.entryWindowLabel;
+    const exitDate = `${opexCycle.targetOpexLabel} (15:50 EST antes del cierre)`;
 
     // Live reference prices when available
     const estPrice = nextTradeAsset === 'SQQQ'
@@ -357,6 +365,9 @@ export default function DashboardPage() {
 
     return {
       asset: nextTradeAsset,
+      cycleLabel: opexCycle.cycleLabel,
+      entryStartLabel: opexCycle.entryStartLabel,
+      opexShortLabel: opexCycle.opexShortLabel,
       targetOpex,
       entryWindow,
       exitDate,
@@ -1858,7 +1869,7 @@ export default function DashboardPage() {
                     </span>
                   </div>
                   <h3 className="text-2xl font-black text-white">
-                    Parámetros de Ejecución: Diciembre 2026
+                    Parámetros de Ejecución: {nextOrderParams.cycleLabel}
                   </h3>
                   <p className="text-xs text-slate-300">
                     Cálculo matemático de la orden con un capital asignado de <strong>${initialCapital.toLocaleString()} USD</strong>
@@ -1978,7 +1989,7 @@ export default function DashboardPage() {
                   <div className="p-3 rounded-lg bg-slate-900/60 border border-slate-800 space-y-1">
                     <strong className="text-emerald-400 block">Paso 1: Apertura de Posición (Día -8)</strong>
                     <p className="text-slate-400 text-[11px]">
-                      El <strong>8 de Diciembre de 2026</strong> a las 15:50 EST, verifica si QQQ está sobreextendido al alza (comprar <strong>SQQQ</strong>) o sobrevendido a la baja (comprar <strong>TQQQ</strong>). Envía orden de compra por <strong>{nextOrderParams.shares} acciones</strong>.
+                      El <strong>{nextOrderParams.entryStartLabel}</strong> a las 15:50 EST, verifica si QQQ está sobreextendido al alza (comprar <strong>SQQQ</strong>) o sobrevendido a la baja (comprar <strong>TQQQ</strong>). Envía orden de compra por <strong>{nextOrderParams.shares} acciones</strong>.
                     </p>
                   </div>
 
@@ -1992,7 +2003,7 @@ export default function DashboardPage() {
                   <div className="p-3 rounded-lg bg-slate-900/60 border border-slate-800 space-y-1">
                     <strong className="text-blue-400 block">Paso 3: Cierre en Vencimiento (OPEX)</strong>
                     <p className="text-slate-400 text-[11px]">
-                      Si no ha tocado ni SL ni TP para el <strong>viernes 18 de Diciembre</strong>, cancela la orden OCO y cierra la posición a mercado a las 15:50 EST antes del campanazo final de expiración.
+                      Si no ha tocado ni SL ni TP para el <strong>{nextOrderParams.opexShortLabel}</strong>, cancela la orden OCO y cierra la posición a mercado a las 15:50 EST antes del campanazo final de expiración.
                     </p>
                   </div>
                 </div>
@@ -2490,7 +2501,7 @@ export default function DashboardPage() {
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart data={gaussianData.bins} margin={{ top: 10, right: 10, left: 10, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                    <XAxis dataKey="range" stroke="#64748b" fontSize={11} tickLine={false} />
+                    <XAxis dataKey="shortRange" stroke="#64748b" fontSize={10} tickLine={false} interval={0} />
                     <YAxis stroke="#64748b" fontSize={11} tickLine={false} label={{ value: 'Nº Operaciones', angle: -90, position: 'insideLeft', fill: '#64748b', fontSize: 10 }} />
                     <Tooltip
                       content={({ active, payload }) => {
@@ -2512,7 +2523,11 @@ export default function DashboardPage() {
                       }}
                     />
                     <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
-                    <Bar dataKey="frecuenciaReal" name="Frecuencia Real de Trades" fill="#10b981" radius={[4, 4, 0, 0]} opacity={0.85} />
+                    <Bar dataKey="frecuenciaReal" name="Frecuencia Real de Trades" fill="#10b981" radius={[4, 4, 0, 0]} opacity={0.85}>
+                      {gaussianData.bins.map((entry, idx) => (
+                        <Cell key={`gauss-cell-${idx}`} fill={entry.isNegative ? '#f43f5e' : '#10b981'} />
+                      ))}
+                    </Bar>
                     <Line type="basis" dataKey="campanaGauss" name="Campana de Gauss (Ajuste Normal)" stroke="#38bdf8" strokeWidth={3} dot={{ r: 4, fill: '#38bdf8' }} />
                   </ComposedChart>
                 </ResponsiveContainer>
