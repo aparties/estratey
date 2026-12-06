@@ -105,3 +105,23 @@ export function getNextOpexCycle(refDateStr?: string): OpexCycleInfo {
     entryWindowLabel,
   };
 }
+
+/**
+ * Genera los próximos N ciclos OPEX mensuales a partir de la fecha actual en NY.
+ */
+export function getUpcomingOpexCycles(count = 6, refDateStr?: string): OpexCycleInfo[] {
+  const cycles: OpexCycleInfo[] = [];
+  const first = getNextOpexCycle(refDateStr);
+  cycles.push(first);
+
+  let currentOpexIso = first.targetOpexIso;
+  for (let i = 1; i < count; i++) {
+    const d = new Date(`${currentOpexIso}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 10); // Avanza al siguiente mes
+    const next = getNextOpexCycle(d.toISOString().split('T')[0]);
+    cycles.push(next);
+    currentOpexIso = next.targetOpexIso;
+  }
+
+  return cycles;
+}

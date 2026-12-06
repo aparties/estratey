@@ -78,3 +78,40 @@ export interface LiveEntryAnalysis {
   source: 'yahoo_live' | 'neon_db' | 'local_fallback';
   syncedAt: string;
 }
+
+export type PlanExitReason = 'Take Profit' | 'Stop Loss' | 'Cierre OPEX' | 'Manual';
+
+export interface PlanTrade {
+  id: string;
+  cycleLabel: string;
+  targetOpexDate: string;
+  entryDate: string;
+  asset: 'SQQQ' | 'TQQQ';
+  entryPrice: number;
+  shares: number;
+  invested: number;
+  stopLossPct: number;
+  takeProfitPct: number;
+  slPrice: number;
+  tpPrice: number;
+  checklistVerdict: 'SQQQ' | 'TQQQ' | 'NEUTRAL';
+  checklistConfidence: number;
+  checklistSnapshot: {
+    momentum: ChecklistChoice;
+    ema: ChecklistChoice;
+    levels: ChecklistChoice;
+    rsi: ChecklistChoice;
+    candle: ChecklistChoice;
+  };
+  notes?: string;
+  status: 'OPEN' | 'CLOSED';
+  exitDate?: string;
+  exitPrice?: number;
+  exitReason?: string;
+  returnPct?: number;
+  pnl?: number;
+  balanceBefore: number;
+  balanceAfter?: number;
+  createdAt: string;
+  closedAt?: string;
+}

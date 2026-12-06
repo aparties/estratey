@@ -58,10 +58,11 @@ import initialTradesData from '@/data/backtest_result.json';
 import qqqBarsData from '@/data/qqq_bars.json';
 import { StrategyTrade, StrategyMetrics, UpcomingSignal, LiveEntryAnalysis } from '@/lib/types';
 import { getNextOpexCycle } from '@/lib/opex';
+import MonthlyPlanSection from '@/components/MonthlyPlanSection';
 
 export default function DashboardPage() {
   // Navigation tabs
-  const [activeTab, setActiveTab] = useState<'simulator' | 'signal' | 'chart' | 'gauss' | 'yearly' | 'seasonality' | 'regimes' | 'trades'>('chart');
+  const [activeTab, setActiveTab] = useState<'simulator' | 'signal' | 'plan' | 'chart' | 'gauss' | 'yearly' | 'seasonality' | 'regimes' | 'trades'>('chart');
 
   // Chart TradingView filters state
   const [chartYearFilter, setChartYearFilter] = useState<string>('2025-2026');
@@ -924,6 +925,16 @@ export default function DashboardPage() {
               }`}
           >
             Próxima Entrada
+          </button>
+
+          <button
+            onClick={() => setActiveTab('plan')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs transition ${activeTab === 'plan'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-md shadow-emerald-500/20'
+                : 'bg-slate-950/60 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
+              }`}
+          >
+            Plan Mensual ($10k)
           </button>
 
           <button
@@ -2010,6 +2021,24 @@ export default function DashboardPage() {
               </div>
             </section>
           </div>
+        )}
+
+        {/* TAB: PLAN MENSUAL ($10K) */}
+        {activeTab === 'plan' && (
+          <MonthlyPlanSection
+            liveAnalysis={liveAnalysis}
+            checklistEvaluation={checklistEvaluation}
+            checklistSnapshot={{
+              momentum: checkMomentum,
+              ema: checkEMA,
+              levels: checkLevels,
+              rsi: checkRSI,
+              candle: checkCandle,
+            }}
+            stopLossPct={stopLossPct}
+            takeProfitPct={takeProfitPct}
+            onGoToChecklist={() => setActiveTab('signal')}
+          />
         )}
 
         {/* TAB 3: GAUSSIAN DISTRIBUTION (CAMPANA DE GAUSS) */}
