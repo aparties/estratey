@@ -2000,7 +2000,7 @@ export default function DashboardPage() {
                   <div className="p-3 rounded-lg bg-slate-900/60 border border-slate-800 space-y-1">
                     <strong className="text-emerald-400 block">Paso 1: Apertura de Posición (Día -8)</strong>
                     <p className="text-slate-400 text-[11px]">
-                      El <strong>{nextOrderParams.entryStartLabel}</strong> a las 15:50 EST, verifica si QQQ está sobreextendido al alza (comprar <strong>SQQQ</strong>) o sobrevendido a la baja (comprar <strong>TQQQ</strong>). Envía orden de compra por <strong>{nextOrderParams.shares} acciones</strong>.
+                      El <strong>{nextOrderParams.entryStartLabel}</strong> al cierre normal del mercado (<strong>4:00 PM EST</strong>), verifica si QQQ está sobreextendido al alza (comprar <strong>SQQQ</strong>) o sobrevendido a la baja (comprar <strong>TQQQ</strong>). Envía orden de compra por <strong>{nextOrderParams.shares} acciones</strong>.
                     </p>
                   </div>
 

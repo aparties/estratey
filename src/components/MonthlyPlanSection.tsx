@@ -73,6 +73,8 @@ export default function MonthlyPlanSection({
   onGoToChecklist,
 }: MonthlyPlanSectionProps) {
   const [initialCapital, setInitialCapital] = useState<number>(10000);
+  const [planStopLossPct, setPlanStopLossPct] = useState<number>(1);
+  const [planTakeProfitPct, setPlanTakeProfitPct] = useState<number>(25);
   const [trades, setTrades] = useState<PlanTrade[]>([]);
   const [storageMode, setStorageMode] = useState<'neon_db' | 'local_only'>('local_only');
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -188,8 +190,8 @@ export default function MonthlyPlanSection({
   const parsedEntryPrice = Math.max(0.01, Number(entryPriceInput) || 0);
   const estShares = Math.max(1, Math.floor(currentBalance / parsedEntryPrice));
   const estInvested = Number((estShares * parsedEntryPrice).toFixed(2));
-  const estSlPrice = Number((parsedEntryPrice * (1 - stopLossPct / 100)).toFixed(2));
-  const estTpPrice = Number((parsedEntryPrice * (1 + takeProfitPct / 100)).toFixed(2));
+  const estSlPrice = Number((parsedEntryPrice * (1 - planStopLossPct / 100)).toFixed(2));
+  const estTpPrice = Number((parsedEntryPrice * (1 + planTakeProfitPct / 100)).toFixed(2));
 
   // Pre-fill exit price when openTrade or closeMode changes
   useEffect(() => {
@@ -269,8 +271,8 @@ export default function MonthlyPlanSection({
       entryPrice: Number(parsedEntryPrice.toFixed(2)),
       shares: estShares,
       invested: estInvested,
-      stopLossPct,
-      takeProfitPct,
+      stopLossPct: planStopLossPct,
+      takeProfitPct: planTakeProfitPct,
       slPrice: estSlPrice,
       tpPrice: estTpPrice,
       checklistVerdict: checklistEvaluation.recommended,
@@ -404,8 +406,8 @@ export default function MonthlyPlanSection({
     }
   };
 
-  const isWithinEntryWindow =
-    nyToday >= currentCycle.entryStartIso && nyToday <= currentCycle.entryEndIso;
+  const isEntryTuesdayToday = nyToday === currentCycle.entryStartIso;
+  const isWithinEntryWindow = isEntryTuesdayToday;
 
   return (
     <div className="space-y-6">
@@ -427,7 +429,7 @@ export default function MonthlyPlanSection({
               Bitácora de Ejecución Mensual (${initialCapital.toLocaleString()} Inicial)
             </h2>
             <p className="text-xs text-slate-300 max-w-3xl">
-              Ejecuta cada mes según el veredicto del Checklist de Próxima Entrada (7-8 días antes del 3er viernes) y cierra la posición siguiendo estrictamente las reglas del plan: Take Profit (+{takeProfitPct}%), Stop Loss (-{stopLossPct}%) o Cierre en Vencimiento OPEX.
+              Regla oficial del plan: entrar los <strong className="text-white">martes previos al vencimiento de cada 3er viernes al cierre normal (4:00 PM EST)</strong> según el Checklist de Próxima Entrada, con <strong className="text-rose-300">Stop Loss -{planStopLossPct}%</strong>, <strong className="text-emerald-300">Take Profit +{planTakeProfitPct}%</strong> o cierre en OPEX.
             </p>
           </div>
 
@@ -538,10 +540,10 @@ export default function MonthlyPlanSection({
               ) : isWithinEntryWindow ? (
                 <span className="inline-flex items-center gap-1.5 text-emerald-400">
                   <CheckCircle2 className="w-4 h-4" />
-                  En Ventana de Entrada
+                  HOY Martes — Cierre 4:00 PM EST
                 </span>
               ) : (
-                <span className="text-slate-200">Ventana: {currentCycle.entryStartLabel}</span>
+                <span className="text-slate-200">{currentCycle.entryStartLabel} (4:00 PM)</span>
               )}
             </div>
             <span className="text-[11px] text-slate-400 block">
@@ -888,13 +890,41 @@ export default function MonthlyPlanSection({
               </div>
 
               <div className="grid grid-cols-2 gap-3 text-xs font-mono">
-                <div className="p-3 rounded-lg bg-rose-950/20 border border-rose-500/30">
-                  <span className="text-[10px] text-rose-300 block">Stop Loss (-{stopLossPct}%)</span>
-                  <strong className="text-sm text-white">${estSlPrice.toFixed(2)}</strong>
+                <div className="p-3 rounded-lg bg-rose-950/20 border border-rose-500/30 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] text-rose-300 block">Stop Loss (-{planStopLossPct}%)</span>
+                    <strong className="text-sm text-white">${estSlPrice.toFixed(2)}</strong>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="text-[10px] text-slate-400">SL%</span>
+                    <input
+                      type="number"
+                      min="0.5"
+                      max="50"
+                      step="0.5"
+                      value={planStopLossPct}
+                      onChange={(e) => setPlanStopLossPct(Math.max(0.5, Number(e.target.value) || 1))}
+                      className="w-14 px-1.5 py-1 rounded bg-slate-900 border border-slate-700 text-xs text-white text-right"
+                    />
+                  </div>
                 </div>
-                <div className="p-3 rounded-lg bg-emerald-950/20 border border-emerald-500/30">
-                  <span className="text-[10px] text-emerald-300 block">Take Profit (+{takeProfitPct}%)</span>
-                  <strong className="text-sm text-white">${estTpPrice.toFixed(2)}</strong>
+                <div className="p-3 rounded-lg bg-emerald-950/20 border border-emerald-500/30 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] text-emerald-300 block">Take Profit (+{planTakeProfitPct}%)</span>
+                    <strong className="text-sm text-white">${estTpPrice.toFixed(2)}</strong>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="text-[10px] text-slate-400">TP%</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="100"
+                      step="1"
+                      value={planTakeProfitPct}
+                      onChange={(e) => setPlanTakeProfitPct(Math.max(1, Number(e.target.value) || 25))}
+                      className="w-14 px-1.5 py-1 rounded bg-slate-900 border border-slate-700 text-xs text-white text-right"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -939,7 +969,7 @@ export default function MonthlyPlanSection({
                 Hoja de Ruta: Esta Semana y Próximos Meses
               </h3>
               <p className="text-xs text-slate-400">
-                Ventanas exactas de entrada (7-8 días hábiles antes del 3er viernes)
+                Martes previo al vencimiento de cada 3er viernes al cierre normal (4:00 PM EST)
               </p>
             </div>
           </div>
@@ -966,9 +996,8 @@ export default function MonthlyPlanSection({
                       )}
                     </div>
                     <p className="text-[11px] text-slate-400">
-                      Entrada: <strong className="text-slate-200">{cycle.entryStartIso}</strong> al{' '}
-                      <strong className="text-slate-200">{cycle.entryEndIso}</strong> • OPEX:{' '}
-                      <strong className="text-blue-300">{cycle.targetOpexIso}</strong>
+                      Entrada: <strong className="text-slate-200">Martes {cycle.entryStartIso} (4:00 PM EST)</strong> • OPEX:{' '}
+                      <strong className="text-blue-300">Viernes {cycle.targetOpexIso}</strong>
                     </p>
                   </div>
 

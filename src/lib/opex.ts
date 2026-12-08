@@ -84,15 +84,9 @@ export function getNextOpexCycle(refDateStr?: string): OpexCycleInfo {
   const cycleLabel = `${MONTHS_ES[opexDate.getUTCMonth()]} ${opexDate.getUTCFullYear()}`;
   const targetOpexLabel = formatDateEs(opexDate);
   const opexShortLabel = `viernes ${opexDate.getUTCDate()} de ${MONTHS_ES[opexDate.getUTCMonth()]}`;
-  const entryStartLabel = formatDateEs(entryStart);
+  const entryStartLabel = `Martes ${formatDateEs(entryStart)}`;
 
-  const sameMonth =
-    entryStart.getUTCMonth() === entryEnd.getUTCMonth() &&
-    entryStart.getUTCFullYear() === entryEnd.getUTCFullYear();
-
-  const entryWindowLabel = sameMonth
-    ? `${entryStart.getUTCDate()} al ${entryEnd.getUTCDate()} de ${MONTHS_ES[entryEnd.getUTCMonth()]} de ${entryEnd.getUTCFullYear()} (15:45 - 15:55 EST)`
-    : `${entryStart.getUTCDate()} de ${MONTHS_ES[entryStart.getUTCMonth()]} al ${entryEnd.getUTCDate()} de ${MONTHS_ES[entryEnd.getUTCMonth()]} de ${entryEnd.getUTCFullYear()} (15:45 - 15:55 EST)`;
+  const entryWindowLabel = `${entryStartLabel} — Cierre 4:00 PM EST (16:00 EST)`;
 
   return {
     cycleLabel,
