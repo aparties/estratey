@@ -302,38 +302,28 @@ export default function MonthlyPlanSection({
     }
   };
 
-  const handleCloseTrade = async () => {
-    if (!openTrade || !closePreview) return;
-    setIsSaving(true);
-
-    const exitReason =
-      closeMode === 'TP'
-        ? `Take Profit (+${openTrade.takeProfitPct}%)`
-        : closeMode === 'SL'
-          ? `Stop Loss (-${openTrade.stopLossPct}%)`
-          : 'Cierre OPEX (Vencimiento 15:50 EST)';
-
+  // Núcleo de cierre reutilizable (manual y automático)
+  const closeTradeWith = async (
+    trade: PlanTrade,
+    exitPriceRaw: number,
+    exitDate: string,
+    exitReason: string
+  ) => {
+    const exitPrice = Number(exitPriceRaw.toFixed(2));
+    const returnPct = Number((((exitPrice - trade.entryPrice) / trade.entryPrice) * 100).toFixed(2));
+    const pnl = Number(((exitPrice - trade.entryPrice) * trade.shares).toFixed(2));
+    const balanceAfter = Number((trade.balanceBefore + pnl).toFixed(2));
     const closedAt = new Date().toISOString();
-    const exitDate = exitDateInput || nyToday;
 
-    const nextTrades = trades.map((t) =>
-      t.id === openTrade.id
-        ? {
-            ...t,
-            status: 'CLOSED' as const,
-            exitDate,
-            exitPrice: closePreview.exitPrice,
-            exitReason,
-            returnPct: closePreview.returnPct,
-            pnl: closePreview.pnl,
-            balanceAfter: closePreview.balanceAfter,
-            closedAt,
-          }
-        : t
-    );
-
-    setTrades(nextTrades);
-    persistLocal(nextTrades);
+    setTrades((prev) => {
+      const next = prev.map((t) =>
+        t.id === trade.id
+          ? { ...t, status: 'CLOSED' as const, exitDate, exitPrice, exitReason, returnPct, pnl, balanceAfter, closedAt }
+          : t
+      );
+      persistLocal(next);
+      return next;
+    });
 
     try {
       await fetch('/api/plan', {
@@ -341,22 +331,107 @@ export default function MonthlyPlanSection({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'close',
-          id: openTrade.id,
+          id: trade.id,
           exitDate,
-          exitPrice: closePreview.exitPrice,
+          exitPrice,
           exitReason,
-          returnPct: closePreview.returnPct,
-          pnl: closePreview.pnl,
-          balanceAfter: closePreview.balanceAfter,
+          returnPct,
+          pnl,
+          balanceAfter,
           closedAt,
         }),
       });
     } catch (e) {
       console.error(e);
-    } finally {
-      setIsSaving(false);
     }
   };
+
+  const handleCloseTrade = async () => {
+    if (!openTrade || !closePreview) return;
+    setIsSaving(true);
+    const exitReason =
+      closeMode === 'TP'
+        ? `Take Profit (+${openTrade.takeProfitPct}%) — manual`
+        : closeMode === 'SL'
+          ? `Stop Loss (-${openTrade.stopLossPct}%) — manual`
+          : 'Cierre manual';
+    await closeTradeWith(openTrade, closePreview.exitPrice, exitDateInput || nyToday, exitReason);
+    setIsSaving(false);
+  };
+
+  // ===== MOTOR DEL SIMULADOR: cierre automático al tocar SL / TP / OPEX =====
+  const [autoCheck, setAutoCheck] = useState<{
+    checkedAt: string;
+    lastPrice?: number;
+    lowSinceEntry?: number;
+    highSinceEntry?: number;
+    source?: string;
+    error?: string;
+  } | null>(null);
+  const [autoCloseNotice, setAutoCloseNotice] = useState<string | null>(null);
+  const autoClosingRef = React.useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!openTrade || isLoading) return;
+    let cancelled = false;
+
+    const runCheck = async () => {
+      if (autoClosingRef.current === openTrade.id) return;
+      try {
+        const res = await fetch('/api/plan/check', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            asset: openTrade.asset,
+            entryDate: openTrade.entryDate,
+            entryPrice: openTrade.entryPrice,
+            slPrice: openTrade.slPrice,
+            tpPrice: openTrade.tpPrice,
+            targetOpexDate: openTrade.targetOpexDate,
+          }),
+        });
+        const r = await res.json();
+        if (cancelled) return;
+
+        setAutoCheck({
+          checkedAt: new Date().toLocaleTimeString('es-ES', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+          lastPrice: r.lastPrice,
+          lowSinceEntry: r.lowSinceEntry,
+          highSinceEntry: r.highSinceEntry,
+          source: r.source,
+          error: r.error,
+        });
+
+        if (r.hit && typeof r.exitPrice === 'number' && autoClosingRef.current !== openTrade.id) {
+          autoClosingRef.current = openTrade.id;
+          const when = `${r.exitDate} ${r.exitTimeEt} ET`;
+          const gapTxt = r.gap ? ' (gap: llenado a la apertura)' : '';
+          const reason =
+            r.hit === 'SL'
+              ? `Stop Loss (-${openTrade.stopLossPct}%) — auto ${when}${gapTxt}`
+              : r.hit === 'TP'
+                ? `Take Profit (+${openTrade.takeProfitPct}%) — auto ${when}${gapTxt}`
+                : `Cierre OPEX — auto ${when}`;
+          await closeTradeWith(openTrade, r.exitPrice, r.exitDate, reason);
+          setAutoCloseNotice(
+            `${openTrade.asset} ${openTrade.cycleLabel} cerrada automáticamente: ${reason} @ $${r.exitPrice.toFixed(2)}`
+          );
+        }
+      } catch (e) {
+        if (!cancelled) {
+          setAutoCheck({ checkedAt: new Date().toLocaleTimeString('es-ES'), error: (e as Error).message });
+        }
+      }
+    };
+
+    runCheck();
+    const id = setInterval(runCheck, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openTrade?.id, isLoading]);
 
   const handleDeleteTrade = async (id: string) => {
     const nextTrades = trades.filter((t) => t.id !== id);
@@ -553,6 +628,19 @@ export default function MonthlyPlanSection({
         </div>
       </section>
 
+      {/* AUTO-CLOSE NOTICE */}
+      {autoCloseNotice && (
+        <div className="p-4 rounded-2xl bg-blue-950/40 border border-blue-500/50 flex items-start justify-between gap-3 shadow-xl">
+          <div className="flex items-start gap-3 text-sm text-blue-100">
+            <CheckCircle2 className="w-5 h-5 text-blue-400 shrink-0 mt-0.5" />
+            <span>{autoCloseNotice}</span>
+          </div>
+          <button onClick={() => setAutoCloseNotice(null)} className="text-blue-300 hover:text-white">
+            <XCircle className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* ACTIVE POSITION OR NEXT ENTRY EXECUTION */}
       {openTrade ? (
         <section className="rounded-2xl border border-amber-500/40 bg-gradient-to-br from-amber-950/20 via-slate-900 to-slate-900 p-6 space-y-5 shadow-xl">
@@ -573,13 +661,25 @@ export default function MonthlyPlanSection({
                 </span>
               </div>
               <h3 className="text-xl font-bold text-white">
-                Seguimiento y Cierre Según el Plan
+                Seguimiento y Cierre Automático Según el Plan
               </h3>
               <p className="text-xs text-slate-300">
                 Entrada ejecutada el <strong className="text-white">{openTrade.entryDate}</strong> a{' '}
                 <strong className="text-white">${openTrade.entryPrice.toFixed(2)}</strong> (Invertido:{' '}
                 <strong className="text-white">${openTrade.invested.toLocaleString()}</strong>) • Vencimiento OPEX:{' '}
                 <strong className="text-blue-300">{openTrade.targetOpexDate}</strong>
+              </p>
+              <p className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5">
+                <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                Monitor activo (barras 5m, cada 60s)
+                {autoCheck && (
+                  <>
+                    {' '}• último chequeo {autoCheck.checkedAt} ET
+                    {autoCheck.lowSinceEntry !== undefined && <> • mín ${autoCheck.lowSinceEntry.toFixed(2)}</>}
+                    {autoCheck.highSinceEntry !== undefined && <> • máx ${autoCheck.highSinceEntry.toFixed(2)}</>}
+                    {autoCheck.error && <span className="text-amber-400"> • {autoCheck.error}</span>}
+                  </>
+                )}
               </p>
             </div>
 
@@ -621,13 +721,13 @@ export default function MonthlyPlanSection({
 
             <div className="p-4 rounded-xl bg-blue-950/20 border border-blue-500/30">
               <span className="text-xs font-bold text-blue-400 block">
-                Cierre Temporal OPEX (15:50 EST)
+                Cierre Automático OPEX (3er viernes)
               </span>
               <span className="text-xl font-black font-mono text-white">
                 {openTrade.targetOpexDate}
               </span>
               <span className="text-[11px] text-slate-400 block mt-1">
-                Cerrar a mercado si no tocó SL ni TP
+                Se cierra solo si no tocó SL ni TP
               </span>
             </div>
 
@@ -648,7 +748,7 @@ export default function MonthlyPlanSection({
           <div className="p-5 rounded-xl bg-slate-950/90 border border-slate-800 space-y-4">
             <h4 className="text-sm font-bold text-white flex items-center gap-2">
               <Crosshair className="w-4 h-4 text-emerald-400" />
-              Cerrar Posición de Acuerdo al Plan
+              Cierre Manual (solo si quieres salir antes del plan)
             </h4>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
@@ -729,7 +829,7 @@ export default function MonthlyPlanSection({
                 disabled={isSaving}
                 className="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition shadow-lg shadow-emerald-500/20 disabled:opacity-50"
               >
-                {isSaving ? 'Cerrando...' : 'Confirmar Cierre del Plan'}
+                {isSaving ? 'Cerrando...' : 'Cerrar Manualmente'}
               </button>
             </div>
 
@@ -929,7 +1029,7 @@ export default function MonthlyPlanSection({
               </div>
 
               <div>
-                <label className="text-[11px] text-slate-400 block mb-1">Nota opcional (ej. &quot;Entrada 15:50 EST según checklist&quot;)</label>
+                <label className="text-[11px] text-slate-400 block mb-1">Nota opcional (ej. &quot;Entrada 4:00 PM EST según checklist&quot;)</label>
                 <input
                   type="text"
                   placeholder="Anotación de la entrada..."
